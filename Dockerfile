@@ -3,7 +3,10 @@ WORKDIR /src
 COPY settings.gradle.kts build.gradle.kts ./
 COPY naming naming
 COPY src/main src/main
-RUN gradle --no-daemon installDist
+# In 1 GB, since a NAS may have little memory to spare: one Java with a small heap and only its quick compiler.
+ENV JAVA_OPTS="-Xms64m -Xmx448m -XX:MaxMetaspaceSize=320m -XX:+UseSerialGC -XX:TieredStopAtLevel=1"
+RUN gradle --no-daemon --no-watch-fs --max-workers=1 -Pkotlin.compiler.execution.strategy=in-process \
+    "-Dorg.gradle.jvmargs=$JAVA_OPTS" installDist
 
 FROM eclipse-temurin:25-jre-alpine
 RUN addgroup -S -g 10001 yonto \

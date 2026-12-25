@@ -43,8 +43,16 @@ private val NOT_THE_VIEWERS = setOf(
     "@eadir", "#recycle", "#snapshot", "@recycle", "@recently-snapshot", "\$recycle.bin", "system volume information", "lost+found",
 )
 
-/** What is [served], [root], as it was found, each folder in it that couldn't be read, with why, and the [discs] whose film isn't one clip. */
-class Scan(val served: Served, val root: Folder, val videos: Int, val unreadable: List<String>, val discs: List<String>)
+/**
+ * What is [served], [root], as it was found, each folder in it that couldn't be read, with why, the first of them on the
+ * disk that this server isn't allowed to ([refused]), and the [discs] whose film isn't one clip.
+ */
+class Scan(val served: Served, val root: Folder, val videos: Int, val unreadable: List<String>, val refused: Path?, val discs: List<String>)
+
+/** Told as a scan goes on of how many [videos] it has found, and what they are, for as long as it is asked. */
+fun interface Progress {
+    fun at(videos: Int, soFar: () -> Scan)
+}
 
 /**
  * Lists the videos under what is [served] at each scan, reading names alone. A link is followed only where it leads inside
@@ -55,35 +63,69 @@ class Scanner(private val served: () -> Served) {
      * The videos there now, what in [known] hasn't changed as the same objects.
      * @throws IOException when one folder is served and can't be listed.
      */
-    fun scan(known: Library?): Scan = Walk(served(), known).run()
+    fun scan(known: Library?, progress: Progress): Scan = Walk(served(), known, progress).run()
 
-    private class Walk(private val served: Served, private val known: Library?) {
+    private class Walk(private val served: Served, private val known: Library?, private val progress: Progress) {
+        /** What is found so far right in a folder being listed. */
+        private class Listing(val names: List<String>) {
+            val videos = mutableListOf<Video>()
+            val beside = mutableListOf<Beside>()
+            val subtitles = mutableListOf<Subtitle>()
+            val folders = mutableListOf<Folder>()
+
+            fun sidecars(): List<Beside> = videos.mapTo(HashSet()) { videoStemOf(it.name) }.let { stems -> beside.filter { isSidecarName(it.name, stems) } }
+        }
+
+        /** The folders being listed, each in the one before it. */
+        private val listings = ArrayDeque<Listing>()
+
+        private fun <T> listing(names: List<String>, fill: (Listing) -> T): T {
+            val listing = Listing(names).also(listings::addLast)
+            return try {
+                fill(listing)
+            } finally {
+                listings.removeLast()
+            }
+        }
+
         private var videos = 0
         private var newFiles = 0
         private val linkedFolders = mutableSetOf<Pair<Path, List<NamedLibrary>>>()
         private val unreadable = mutableListOf<String>()
+        private var refused: Path? = null
         private val discs = mutableListOf<String>()
 
-        fun run(): Scan {
-            val root = if (served.isWhole) served.folders.entries.single().let { (place, folder) -> list(folder, place, emptyList(), known?.root, emptyList()) } else listAll()
-            return Scan(served, root, videos, unreadable, discs)
-        }
+        fun run(): Scan = scanOf(
+            if (served.isWhole) {
+                served.folders.entries.single().let { (place, folder) -> list(folder, place, emptyList(), known?.root, emptyList()) }
+            } else {
+                listing(emptyList(), ::listAll)
+            },
+        )
+
+        private fun scanOf(root: Folder) = Scan(served, root, videos, unreadable, refused, discs)
+
+        private fun soFar(): Scan = scanOf(
+            listings.foldRight(null as Folder?) { listing, inside ->
+                Folder(listing.names, listing.videos.toList(), listing.folders + listOfNotNull(inside), listing.sidecars(), listing.subtitles.toList())
+            }!!,
+        )
 
         /** Each folder of the libraries, one that can't be read now as it was. */
-        private fun listAll(): Folder {
-            val folders = served.folders.mapNotNull { (place, folder) ->
+        private fun listAll(all: Listing): Folder {
+            served.folders.forEach { (place, folder) ->
                 val name = place.toString()
                 val before = known?.root?.folder(name)
                 val counted = videos
                 try {
-                    list(folder, place, listOf(name), before, emptyList())
+                    all.folders += list(folder, place, listOf(name), before, emptyList())
                 } catch (failure: IOException) {
                     skipped(place, failure)
                     videos = counted
-                    before?.let { kept(it, emptyList()) }
+                    before?.let { all.folders += kept(it, emptyList()) }
                 }
             }
-            val now = Folder(emptyList(), emptyList(), folders, emptyList())
+            val now = Folder(emptyList(), emptyList(), all.folders, emptyList())
             return known?.root?.takeIf(now::isSameAs) ?: now
         }
 
@@ -105,6 +147,7 @@ class Scanner(private val served: () -> Served) {
         private fun MediaFile.entryIn(folder: Folder): String = path.getName(folder.names.size).toString()
 
         private fun skipped(place: Path, failure: IOException) {
+            if (failure is AccessDeniedException && refused == null) refused = Path.of(failure.file)
             unreadable += shown(place) + if (failure is AccessDeniedException) " (not allowed)" else " (${(failure as? FileSystemException)?.reason ?: failure::class.simpleName})"
         }
 
@@ -114,12 +157,18 @@ class Scanner(private val served: () -> Served) {
             val entries = folder.entries().sorted()
             if (Ignored.hides(entries)) return Folder(names, emptyList(), emptyList(), emptyList()).let { hidden -> before?.takeIf(hidden::isSameAs) ?: hidden }
             val ignored = above + listOfNotNull(Ignored.of(entries, names.size, served))
+            return listing(names) { fill(it, folder, entries, here, before, ignored) }
+        }
+
+        /** [folder], which is [here] among what is served, as [listing] is once each of its [entries] has been looked at. */
+        private fun fill(listing: Listing, folder: Path, entries: List<Path>, here: Path, before: Folder?, ignored: List<Ignored>): Folder {
             val libraries = served.librariesOf(here)
             val readsNfo = libraries.isEmpty() || libraries.any { it.readsNfo }
-            val found = mutableListOf<Video>()
-            val beside = mutableListOf<Beside>()
-            val subtitles = mutableListOf<Subtitle>()
-            val folders = mutableListOf<Folder>()
+            val names = listing.names
+            val found = listing.videos
+            val beside = listing.beside
+            val subtitles = listing.subtitles
+            val folders = listing.folders
             val foldersBefore = before?.folders.orEmpty().associateBy { it.name }
             var looked = 0
             val refused = mutableListOf<Path>()
@@ -137,6 +186,7 @@ class Scanner(private val served: () -> Served) {
                 foldersBefore[name]?.let { folders += kept(it, ignored) }
             }
             entries.forEach { entry ->
+                progress.at(videos, ::soFar)
                 val name = entry.fileName.toString()
                 if (name.startsWith('.') || name.lowercase() in NOT_THE_VIEWERS) return@forEach
                 // One that can't be looked at now is the folder it was.
@@ -185,11 +235,10 @@ class Scanner(private val served: () -> Served) {
                 unreadable += shown(here.resolve(name)) + " (not there now)"
                 keep(name)
             }
-            val stems = found.mapTo(HashSet()) { videoStemOf(it.name) }
             // A folder that can be listed and not entered refuses everything in it. One refused among others is a share mounted there.
             if (refused.isNotEmpty() && refused.size == looked) throw AccessDeniedException(folder.toString())
             refused.forEach { skipped(here.resolve(it.fileName), AccessDeniedException(it.toString())) }
-            val now = Folder(names, found, folders, beside.filter { isSidecarName(it.name, stems) }.map(::known), subtitles)
+            val now = Folder(names, found, folders, listing.sidecars().map(::known), subtitles)
             return before?.takeIf(now::isSameAs) ?: now
         }
 
@@ -225,10 +274,12 @@ class TooManyVideos : RuntimeException()
 object Memory {
     private const val NEARLY_FULL = 0.75
 
-    fun isNearlyFull(): Boolean {
-        if (used() < NEARLY_FULL) return false
+    fun isNearlyFull(): Boolean = isFullerThan(NEARLY_FULL)
+
+    fun isFullerThan(part: Double): Boolean {
+        if (used() < part) return false
         System.gc()
-        return used() >= NEARLY_FULL
+        return used() >= part
     }
 
     private fun used(): Double = with(Runtime.getRuntime()) { (totalMemory() - freeMemory()).toDouble() / maxMemory() }

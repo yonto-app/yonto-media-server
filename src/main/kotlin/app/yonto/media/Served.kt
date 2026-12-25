@@ -68,6 +68,8 @@ class Served private constructor(private val roots: Map<String, Path>, private v
     companion object {
         private const val WHOLE = ""
 
+        val NOTHING = Served(emptyMap(), emptyList(), null)
+
         /**
          * [folder] but for what is in [private].
          * @throws IOException when there is no [folder].

@@ -3,6 +3,8 @@ package app.yonto.media
 import app.yonto.content.library.LibraryGrouping
 import java.io.Closeable
 import java.nio.file.AccessDeniedException
+import java.nio.file.Files
+import java.nio.file.Path
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -26,6 +28,11 @@ class Scans(
 
     @Volatile
     private var library: Library? = null
+
+    /** Whether a scan has come to its end since the server started; until then the library holds only what it has found so far. */
+    @Volatile
+    var hasFinished = false
+        private set
     private var running: Running? = null
 
     /** How much of what the last scan found [library] shows; null for none of it yet. */
@@ -36,16 +43,15 @@ class Scans(
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "scan").apply { isDaemon = true } }
 
     /**
-     * The library now, or as it last was where a new scan takes long; null while the first is still going. [fresh] is a
-     * viewer refreshing, who waits longer to be shown a file copied in a moment ago.
+     * The library now, or as it last was where a new scan takes long, what the first has found so far included; null where
+     * the folder can't be read. [fresh] is a viewer refreshing, who waits longer to be shown a file copied in a moment ago.
      */
     fun library(fresh: Boolean): Library? {
-        val waits = fresh || library == null
-        val scan = scanIfOlderThan(if (waits) FRESH_MILLIS else STALE_MILLIS)
+        val scan = scanIfOlderThan(if (fresh || !hasFinished) FRESH_MILLIS else STALE_MILLIS)
         try {
-            scan?.waitUntil(if (waits) LONG_WAIT_SECONDS else SHORT_WAIT_SECONDS)
+            scan?.waitUntil(if (fresh) LONG_WAIT_SECONDS else SHORT_WAIT_SECONDS)
         } catch (_: TimeoutException) {
-            // Answered with what there is; the scan goes on.
+            return library ?: Library.EMPTY
         }
         return library
     }
@@ -65,19 +71,24 @@ class Scans(
         val started = System.nanoTime()
         var status = this.status.copy(running = false)
         try {
-            val found = scanner.scan(library)
-            show(found, started)
+            val telling = Telling(started)
+            if (!hasFinished) log("Looking through the folder for videos")
+            val found = scanner.scan(library, telling)
+            if (!hasFinished) log("Sorting ${found.videos} videos into films and series")
+            show(found, started, telling)
+            hasFinished = true
             status = ScanStatus(videos = found.videos, unreadableFolders = found.unreadable.size)
             val seconds = "%.1f".format((System.nanoTime() - started) / 1e9)
             log("Found ${found.videos} videos in $seconds s")
             if (found.unreadable.isNotEmpty()) log("Couldn't read: ${named(found.unreadable)}")
             if (found.discs.isNotEmpty()) log("Left out, since the disc's film isn't one whole file: ${named(found.discs)}")
-            if (found.videos == 0) log(if (found.unreadable.isEmpty()) "Is the folder the right one? Yours goes in the container with -v /path/to/your/videos:/media:ro" else RUN_AS)
+            found.refused?.let { log(howToRead(it)) }
+            if (found.videos == 0 && found.unreadable.isEmpty()) log("Is the folder the right one? Yours goes in the container with -v /path/to/your/videos:/media:ro")
         } catch (e: Throwable) {
             // What the last scan found stands: a share that dropped out for a minute is not an empty library.
             log(
                 when (e) {
-                    is AccessDeniedException -> "This server isn't allowed to read ${e.file}. $RUN_AS"
+                    is AccessDeniedException -> "This server isn't allowed to read ${e.file}. ${howToRead(Path.of(e.file))}"
                     is TooManyVideos, is OutOfMemoryError -> "There are more videos here than fit in this container's memory. Give it more."
                     else -> "Couldn't read the folder: $e"
                 },
@@ -88,7 +99,7 @@ class Scans(
     }
 
     /** Makes what a scan [found] the library, by its names alone where a disk has thousands of small `.nfo` files to find, and then with what they say. */
-    private fun show(found: Scan, started: Long) {
+    private fun show(found: Scan, started: Long, telling: Telling) {
         if (library?.let { it.root === found.root && it.served.isSameAs(found.served) } != true) shows = null
         var read = 0
         found.root.all().flatMap { it.sidecars }.forEach { file ->
@@ -97,12 +108,39 @@ class Scans(
                 shows = Shown.NAMES
             }
             if (!file.read(found.served)) return@forEach
+            telling.howFar { "Still reading the .nfo files beside ${found.videos} videos: $read so far" }
             if (++read % 256 == 0 && Memory.isNearlyFull()) throw TooManyVideos()
             if (shows == Shown.ALL) shows = Shown.NAMES
         }
         if (shows == Shown.ALL) return
         library = libraryOf(found)
         shows = Shown.ALL
+    }
+
+    /** Says in the log how far a long scan is, and shows what the first has found. */
+    private inner class Telling(started: Long) : Progress {
+        private var saysNext = started + SAY_NANOS
+        private var showsNext = started + FIRST_SHOWN_NANOS
+
+        override fun at(videos: Int, soFar: () -> Scan) {
+            howFar { "Still looking: $videos videos so far" }
+            val now = System.nanoTime()
+            if (hasFinished || videos == 0 || now - showsNext < 0) return
+            showsNext = now + SHOW_NANOS
+            // It takes as much memory again as what is found, for as long as the next is made.
+            if (Memory.isFullerThan(ROOM_TO_SHOW)) return
+            library = libraryOf(soFar())
+            val done = System.nanoTime()
+            // A fifth of the time at most, however many there are.
+            showsNext = done + maxOf(SHOW_NANOS, 4 * (done - now))
+        }
+
+        fun howFar(said: () -> String) {
+            val now = System.nanoTime()
+            if (now - saysNext < 0) return
+            log(said())
+            saysNext = now + SAY_NANOS
+        }
     }
 
     private enum class Shown { NAMES, ALL }
@@ -139,7 +177,25 @@ class Scans(
         const val STALE_MILLIS = 5 * 60 * 1000L
         const val FRESH_MILLIS = 10 * 1000L
 
-        private const val RUN_AS = "Run it as a user who is allowed to read your videos, such as with --user 1026:100."
+        /** How often a scan says how far it is, and the first shows what it has found. */
+        private const val SAY_NANOS = 10_000_000_000L
+        private const val FIRST_SHOWN_NANOS = 1_000_000_000L
+        private const val SHOW_NANOS = 3_000_000_000L
+        private const val ROOM_TO_SHOW = 0.4
+
+        /** What lets this server read [path]: to be run as whoever owns it. */
+        private fun howToRead(path: Path): String {
+            val owner = try {
+                "${Files.getAttribute(path, "unix:uid")}:${Files.getAttribute(path, "unix:gid")}".takeIf { !it.startsWith("0:") }
+            } catch (_: Exception) {
+                null
+            }
+            return if (owner == null) {
+                "Let everybody read your videos, or run the server as a user who can, such as with --user 1026:100."
+            } else {
+                "Run the server as the user your videos belong to: add --user $owner to docker run, or user: \"$owner\" in Compose."
+            }
+        }
 
         /** How long a scan may take before the library is shown without what the `.nfo` files say. */
         private const val NAMES_ALONE_NANOS = 5_000_000_000L

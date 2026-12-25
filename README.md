@@ -32,7 +32,7 @@ It is not affiliated with Emby.
 
 - A computer or NAS that is on when you want to watch, with **Docker**. Docker runs programs in a closed box of their own, called a container. On a NAS it is usually an app you install from the NAS's own app store.
 - A 64-bit processor, which nearly every NAS and PC has. Older NAS models and small boards with a 32-bit ARM processor can't run it.
-- About 2 GB of free memory while Docker builds the server, which it does once and again at each update. After that the server itself needs little: 256 MB is plenty for most libraries.
+- At least 1 GB of free memory while Docker builds the server, which it does once and again at each update. After that the server itself needs little: 256 MB is plenty for most libraries.
 - The internet for that build. Once it is built, the server never goes online by itself.
 
 ## Start it
@@ -66,6 +66,7 @@ docker logs yonto-media
 ```
 
 When it has read your folder, it says how many videos it found.
+You can add it in the app before that: it shows what it has found so far, and a refresh shows the rest.
 
 ## Start it with Docker Compose
 
@@ -175,7 +176,7 @@ Shows/
 - **Posters:** `poster.jpg` or `folder.jpg` in the folder of the film or the show, and `fanart.jpg` or `backdrop.jpg` for the wide picture behind it.
 - **Descriptions:** `.nfo` files, the small text files that Emby, Jellyfin, Kodi and tinyMediaManager can write.
 - **Subtitles:** `.srt`, `.vtt`, `.ass` or `.ssa` files with the same name as the video, with the language after it: `Heat (1995).en.srt`. `forced`, `sdh` and `default` after the language are understood.
-- **To hide a folder,** put an empty file called `.ignore` in it. A file called `.embyignore` hides only what it lists: one name or pattern on each line, such as `*-sample.mkv`.
+- **To hide a folder,** put an empty file called `.ignore` in it. A file called `.embyignore` hides only what it lists: one name or pattern on each line, such as `*-sample.mkv`. The server has to be allowed to read that file, or it can't read the folder either.
 - **Everything else** goes under Other videos, such as clips from a phone, trailers and extras.
 
 The names at the top (`Films` and `Shows`) can be anything.
@@ -197,7 +198,7 @@ To have libraries of your own, such as *Kids* beside *Films*, add a setting for 
 
 Each is a name, then `films`, `series` or `mixed`, then the folder or folders, with `|` between them.
 The folders are written as the server sees them, so they start with `/media`, and capital letters matter.
-The libraries show in the app in the order of their numbers.
+The libraries show in the app in the order of their numbers, and one with no videos in it isn't shown.
 In a `docker run` command, each is a line such as `-e LIBRARY_1='Films|films|/media/Films' \`.
 
 Anything in a films library that isn't a film, or in a series library that isn't a series, is under **Other videos**.
@@ -226,7 +227,7 @@ If Emby isn't in Docker, or you want other paths here, say which of Emby's folde
       EMBY_PATHS: '/mnt/share1=/media/films;D:\TV=/media/tv'
 ```
 
-The server never guesses. A library whose folder it can't see is left out, and the log says which one and why.
+The server never guesses. A folder it can't see is left out, and the log says which one and why.
 
 - **It takes** each library's name, type, folders and place in the list, the file types it ignores, whether it is left out of search, and whether its NFO reader is off.
 - **It leaves out** Emby's libraries of music, books and games, its collections and its live TV, since it is for videos in folders.
@@ -250,12 +251,13 @@ The address of each video and picture works without the token, because players c
 It can't be guessed, but anybody you give it to can play that one file until you change the token.
 
 After changing the token, type the new one in the app.
-A film in Continue playing may then say it isn't available: open the film's own page and play it from there, and it goes on from where you were.
+A film in Continue playing may then say it isn't available, as it may when the server's address changes: open the film's own page and play it from there, and it goes on from where you were.
 
 ## If it can't read your files
 
 The server runs as a user with no special rights, so it can read only what everybody may read.
 If the log says **This server isn't allowed to read**, run it as an account that can open your videos.
+The log gives the line to add where it can tell whose they are.
 
 Accounts have numbers. In a terminal on the NAS or computer, `id` shows yours:
 
@@ -275,16 +277,24 @@ Don't open the server's port to the internet: what it sends isn't encrypted, the
 Use a private network of your own instead, such as Tailscale or the VPN many NAS makers and routers offer.
 With that on, your phone or TV reaches the server as if it were at home.
 
+If you already run a reverse proxy, a program that gives your servers a name and HTTPS (Synology's own, Caddy, nginx or Traefik), the server works behind it too:
+
+- Give it a long token.
+- Set `BEHIND_PROXY` to `true`. The server then takes the address, HTTPS and the path from what the proxy tells it. Do this only when everybody comes through the proxy, since anybody else could make those up.
+- If videos or posters don't load through the proxy, also set `PUBLIC_URL` to the whole address you type in the app, such as `https://nas.example.com` or `https://example.com/media`. The app then uses that address at home as well.
+
 ## Settings
 
 | Setting | What it does | If you leave it out |
 |---|---|---|
 | `TOKEN` | The password the app must send. At least 8 English letters and digits, with no spaces. Signs work too, but a `$` in a compose file has to be written `$$`. | The server doesn't start, unless `OPEN` is on. |
 | `OPEN` | `true` lets anybody in without a token. | Off |
+| `BEHIND_PROXY` | `true` when a reverse proxy is in front of the server. See [Watching away from home](#watching-away-from-home). | Off |
+| `PUBLIC_URL` | The whole address the app reaches the server at, where a proxy doesn't tell it. | The address the app used |
 | `PORT` | The port inside the container. You rarely need it: change the first number of `-p 8080:8080` instead. | `8080` |
 | `HOST` | The address the server listens on. Leave it out in Docker. | Every address |
 | `MEDIA_DIR` | The folder inside the container that your videos are in. | `/media` |
-| `LIBRARY_1`, `LIBRARY_2`… | Libraries of your own. See [Several libraries](#several-libraries). | Films, Series and Other videos |
+| `LIBRARY_1`, `LIBRARY_2`… | Libraries of your own. See [Several libraries](#several-libraries). | Emby's libraries if you gave it those, or else Films, Series and Other videos |
 | `EMBY_DIR` | Where Emby's `data` folder is in the container. See [Use the libraries you have in Emby](#use-the-libraries-you-have-in-emby). | `/emby` |
 | `EMBY_PATHS` | Where Emby's folders are in this container, such as `/mnt/share1=/media/films`. | The same paths as in Emby |
 
@@ -331,6 +341,8 @@ Look at the log first, with `docker logs yonto-media`, or under **Log** in Conta
 | The build stops with no clear reason | It has probably run out of memory. Close other programs, or build it on another computer. |
 | The app can't connect | Check that the address starts with `http://` and ends with the port, that both are on the same network, and that a firewall on the server's machine lets the port through. Opening `http://ADDRESS:8080/health` in a browser should show `"status":"ok"`. |
 | The app says the sign-in is wrong | The token in the app isn't the one the server has. |
+| The log says **Wrong tokens keep coming from** an address | Something there has the wrong token and is trying again and again. After 20, that address gets one try every 5 seconds. If it is a device of yours, type the token again in its app. |
+| The log says **A proxy passes requests on to this server** | See [Watching away from home](#watching-away-from-home). |
 | A film is missing | Refresh in the app. Then look under **Other videos**, and check the file's name. |
 | A film won't play | Try it from the same device another way. The server sends the file as it is, so it is usually a format the device can't play. |
 

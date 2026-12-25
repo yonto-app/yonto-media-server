@@ -14,6 +14,10 @@ class Settings(
     val port: Int = 8080,
     /** The address it listens on; null is every address. */
     val host: String? = null,
+    /** What the app reaches it at where that isn't what its requests say, `https://nas.example.com/media`, with no `/` at the end. */
+    val publicUrl: String? = null,
+    /** Whether a proxy in front of it says who asks and how, which anybody could where there is none. */
+    val behindProxy: Boolean = false,
     /** The libraries its owner names, in their order; with none, [folder] is served whole. */
     val libraries: List<NamedLibrary> = emptyList(),
     /** Emby's data folder, whose libraries are served where its owner names none here; null for no Emby. */
@@ -22,6 +26,7 @@ class Settings(
 ) {
     companion object {
         private const val MIN_TOKEN = 8
+        private val PUBLIC_URL = Regex("https?://([A-Za-z0-9._-]+|\\[[0-9A-Fa-f:.]+])(:\\d{1,5})?(/[A-Za-z0-9._~%-]+)*")
         private val LIBRARY = Regex("LIBRARY_\\d{1,4}")
 
         fun fromEnvironment(env: Map<String, String> = System.getenv()): Settings {
@@ -39,11 +44,16 @@ class Settings(
                 token = if (isOn("OPEN", text("OPEN"))) null else token(text("TOKEN")),
                 port = port.toIntOrNull()?.takeIf { it in 0..65535 } ?: throw BadSettings("PORT is $port, which is not a port number."),
                 host = text("HOST"),
+                publicUrl = text("PUBLIC_URL")?.let(::publicUrl),
+                behindProxy = isOn("BEHIND_PROXY", text("BEHIND_PROXY")),
                 libraries = libraries(env, folder.toAbsolutePath()),
                 embyFolder = embyFolder,
                 embyPaths = text("EMBY_PATHS")?.let(EmbyPaths::of) ?: EmbyPaths.NONE,
             )
         }
+
+        private fun publicUrl(url: String): String = url.trimEnd('/').takeIf(PUBLIC_URL::matches)
+            ?: throw BadSettings("PUBLIC_URL has to be a whole address, such as https://nas.example.com or https://example.com/media.")
 
         /** `LIBRARY_1`, `LIBRARY_2` and on, each `Films|films|/media/films|/media/more films`; a folder can be told from [folder]. */
         private fun libraries(env: Map<String, String>, folder: Path): List<NamedLibrary> =

@@ -5,6 +5,7 @@ import java.io.EOFException
 import java.io.IOException
 import java.io.OutputStream
 import java.nio.ByteBuffer
+import java.nio.channels.ClosedByInterruptException
 import java.nio.channels.FileChannel
 import java.nio.file.AccessDeniedException
 import java.nio.file.Files
@@ -14,7 +15,7 @@ import java.nio.file.Path
 import java.nio.file.StandardOpenOption
 
 /** Sends files as they are, whole or the part a player asks for, a piece at a time whatever their size. */
-class FileSender(private val log: (String) -> Unit) {
+class FileSender(private val connections: Connections, private val log: (String) -> Unit) {
     /** Whether [media] is where it was scanned, and not another that has taken its place since. */
     fun isThere(media: MediaFile, served: Served): Boolean = try {
         fileOf(media, served)?.let(Files::size) == media.size
@@ -79,25 +80,23 @@ class FileSender(private val log: (String) -> Unit) {
     }
 
     private fun copy(media: MediaFile, channel: FileChannel, first: Long, length: Long, to: OutputStream) {
-        val piece = ByteBuffer.allocate(PIECE_BYTES)
+        val piece = ByteBuffer.allocate(Connections.PIECE_BYTES)
         var sent = 0L
         while (sent < length) {
-            piece.clear().limit(minOf(PIECE_BYTES.toLong(), length - sent).toInt())
+            piece.clear().limit(minOf(Connections.PIECE_BYTES.toLong(), length - sent).toInt())
             val read = try {
                 channel.read(piece, first + sent)
+            } catch (dropped: ClosedByInterruptException) {
+                throw dropped
             } catch (broken: IOException) {
                 log("Couldn't read ${shown(media.path)}: $broken")
                 throw broken
             }
             // The length promised can't be kept, so the connection ends here.
             if (read < 0) throw EOFException("${media.path} was cut short")
-            to.write(piece.array(), 0, read)
+            connections.sendPiece(piece.array(), 0, read, to)
             sent += read
         }
-    }
-
-    private companion object {
-        const val PIECE_BYTES = 128 * 1024
     }
 }
 

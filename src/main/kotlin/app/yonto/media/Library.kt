@@ -130,6 +130,11 @@ class Library(val root: Folder, val served: Served, grouping: LibraryGrouping = 
         val asked = words.joinToString(" ")
         return named + others.filter { title -> title.genres.any { folded(it).startsWith(asked) } || title.people.any { asked in folded(it) } }
     }
+
+    companion object {
+        /** One with nothing in it, as before anything is found. */
+        val EMPTY = Library(Folder(emptyList(), emptyList(), emptyList(), emptyList()), Served.NOTHING)
+    }
 }
 
 /** The [titles], by name, the app lists as one category called [name]; [among] are the folders at the top of what is served that it is of, or all. */

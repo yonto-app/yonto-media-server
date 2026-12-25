@@ -18,4 +18,11 @@ class SettingsTest {
         listOf(emptyArray(), arrayOf("TOKEN" to " "), arrayOf("OPEN" to "false"), arrayOf("OPEN" to "maybe", "TOKEN" to "correct-horse"), arrayOf("TOKEN" to "short"))
             .forEach { assertFailsWith<BadSettings> { token(*it) } }
     }
+
+    @Test
+    fun `the address it is reached at has to be a whole one`() {
+        fun publicUrl(url: String) = Settings.fromEnvironment(mapOf("MEDIA_DIR" to folder, "OPEN" to "true", "PUBLIC_URL" to url)).publicUrl
+        assertEquals("https://example.com:8443/media", publicUrl("https://example.com:8443/media/"))
+        listOf("example.com", "ftp://example.com", "https://me:secret@example.com", "https://example.com/?a=b").forEach { assertFailsWith<BadSettings> { publicUrl(it) } }
+    }
 }

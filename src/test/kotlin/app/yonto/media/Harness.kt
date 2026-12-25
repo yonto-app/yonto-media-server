@@ -18,7 +18,7 @@ import java.util.Collections
 const val TOKEN = "correct-horse"
 
 /** A server over a folder of its own, at a clock the test moves; [env] is what it is told besides, once the folder is filled. */
-class Harness(token: String? = TOKEN, env: (Harness) -> Map<String, String> = { emptyMap() }, fill: (Path) -> Unit = {}) : AutoCloseable {
+class Harness(token: String? = TOKEN, env: (Harness) -> Map<String, String> = { emptyMap() }, log: (String) -> Unit = {}, fill: (Path) -> Unit = {}) : AutoCloseable {
     private val temporary: Path = Files.createTempDirectory("media-server")
     val folder: Path = Files.createDirectory(temporary.resolve("media"))
     val outside: Path = Files.createDirectory(temporary.resolve("outside"))
@@ -30,7 +30,7 @@ class Harness(token: String? = TOKEN, env: (Harness) -> Map<String, String> = { 
         fill(folder)
         val access = if (token == null) "OPEN" to "true" else "TOKEN" to token
         val settings = Settings.fromEnvironment(mapOf("MEDIA_DIR" to folder.toString(), "PORT" to "0", "HOST" to "127.0.0.1", access) + env(this))
-        server = MediaServer(settings, { now }, said::add).start()
+        server = MediaServer(settings, { now }, { said += it; log(it) }).start()
     }
 
     val port: Int get() = server.port
