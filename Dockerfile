@@ -10,6 +10,10 @@ RUN addgroup -S -g 10001 yonto \
     && adduser -S -D -H -u 10001 -G yonto yonto \
     && rm -rf /media/*
 COPY --from=build /src/build/install/yonto-media-server /opt/yonto-media-server
+# SQLite's library, which would else be unpacked into /tmp at each start, and a container can be without one.
+RUN unzip -q -j /opt/yonto-media-server/lib/sqlite-jdbc-*.jar "org/sqlite/native/Linux-Musl/$(uname -m)/*" -d /opt/yonto-media-server/native \
+    && chmod 755 /opt/yonto-media-server/native/*
+ENV YONTO_MEDIA_SERVER_OPTS=-Dorg.sqlite.lib.path=/opt/yonto-media-server/native
 USER yonto
 ENV MEDIA_DIR=/media PORT=8080
 EXPOSE 8080

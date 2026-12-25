@@ -32,9 +32,9 @@ class Ignored private constructor(private val depth: Int, private val rules: Lis
         fun hides(entries: List<Path>): Boolean = entries.any { it.fileName.toString() == ".ignore" }
 
         /** @throws IOException when there are rules that can't be read, since what they hide would show. */
-        fun of(entries: List<Path>, depth: Int, root: Path): Ignored? {
+        fun of(entries: List<Path>, depth: Int, served: Served): Ignored? {
             val file = entries.firstOrNull { it.fileName.toString() == ".embyignore" } ?: return null
-            val real = file.realPathInside(root)?.takeIf(Files::isRegularFile) ?: throw FileSystemException(file.toString(), null, "no file in the folder served")
+            val real = served.inside(file)?.takeIf(Files::isRegularFile) ?: throw FileSystemException(file.toString(), null, "no file in the folder served")
             val bytes = Files.newInputStream(real).use { it.readNBytes(MAX_BYTES + 1) }
             if (bytes.size > MAX_BYTES) throw FileSystemException(file.toString(), null, "too long to read")
             val lines = bytes.decodeToString().removePrefix("\uFEFF").lines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith('#') }

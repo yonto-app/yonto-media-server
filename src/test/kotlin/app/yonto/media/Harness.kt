@@ -13,20 +13,24 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.attribute.FileTime
 import java.time.Duration
+import java.util.Collections
 
 const val TOKEN = "correct-horse"
 
-/** A server over a folder of its own, at a clock the test moves. */
-class Harness(token: String? = TOKEN, fill: (Path) -> Unit = {}) : AutoCloseable {
+/** A server over a folder of its own, at a clock the test moves; [env] is what it is told besides, once the folder is filled. */
+class Harness(token: String? = TOKEN, env: (Harness) -> Map<String, String> = { emptyMap() }, fill: (Path) -> Unit = {}) : AutoCloseable {
     private val temporary: Path = Files.createTempDirectory("media-server")
     val folder: Path = Files.createDirectory(temporary.resolve("media"))
     val outside: Path = Files.createDirectory(temporary.resolve("outside"))
     var now = 1_000_000_000_000L
+    val said: MutableList<String> = Collections.synchronizedList(mutableListOf())
     private val server: MediaServer
 
     init {
         fill(folder)
-        server = MediaServer(Settings(folder, token, port = 0, host = "127.0.0.1"), { now }, log = {}).start()
+        val access = if (token == null) "OPEN" to "true" else "TOKEN" to token
+        val settings = Settings.fromEnvironment(mapOf("MEDIA_DIR" to folder.toString(), "PORT" to "0", "HOST" to "127.0.0.1", access) + env(this))
+        server = MediaServer(settings, { now }, said::add).start()
     }
 
     val port: Int get() = server.port
@@ -41,6 +45,10 @@ class Harness(token: String? = TOKEN, fill: (Path) -> Unit = {}) : AutoCloseable
         check(answer.statusCode() == 200) { "$target answered ${answer.statusCode()}" }
         return Json.parseToJsonElement(answer.body().decodeToString()).jsonObject
     }
+
+    /** The name of each category, and the titles in it by name. */
+    fun shelves(): Map<String, List<String>> = json("/v1/categories").getValue("categories").jsonArray.map { it.jsonObject }
+        .associate { it.text("name") to titles("/v1/categories/${it.text("id")}/media?page=1&sort=title") }
 
     fun titles(target: String): List<String> = json(target).getValue("items").jsonArray.map { it.jsonObject.text("title") }
 

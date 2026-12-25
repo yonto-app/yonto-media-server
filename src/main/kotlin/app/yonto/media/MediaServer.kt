@@ -20,8 +20,8 @@ class MediaServer(
 ) : Closeable {
     private val access = Access(settings.token)
     private val addresses = FileAddresses(settings.token)
-    private val files = FileSender(settings.folder, log)
-    private val scans = Scans(Scanner(settings.folder), clock, log)
+    private val files = FileSender(log)
+    private val scans = Scans(Scanner(Setup(settings, log)::served), clock, log)
 
     /** A platform thread each, not a virtual one: waiting for a disk to spin up holds the thread a virtual one runs on. */
     private val executor: ExecutorService = Executors.newCachedThreadPool { Thread(it, REQUEST_THREAD) }
@@ -74,10 +74,14 @@ class MediaServer(
 
     private fun sendFile(exchange: HttpExchange, path: String) {
         val id = addresses.fileId(path) ?: throw Refused(404, "not_found")
-        val library = scans.libraryAsItIs() ?: throw Refused(503, "scanning")
+        var library = scans.libraryAsItIs() ?: throw Refused(503, "scanning")
+        var file = library.file(id)
         // One that isn't there may have been moved since the last scan.
-        val file = library.file(id)?.takeIf(files::isThere) ?: scans.library(fresh = true)?.file(id)
-        files.send(exchange, file ?: throw Refused(404, "not_found"))
+        if (file == null || !files.isThere(file, library.served)) {
+            library = scans.library(fresh = true) ?: library
+            file = library.file(id)
+        }
+        files.send(exchange, file ?: throw Refused(404, "not_found"), library.served)
     }
 
     private fun answerViewer(exchange: HttpExchange, path: String) {

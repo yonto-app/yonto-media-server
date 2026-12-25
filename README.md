@@ -18,6 +18,8 @@ It is not affiliated with Emby.
 - [Start it on a Synology NAS](#start-it-on-a-synology-nas)
 - [Add it in Yonto Player](#add-it-in-yonto-player)
 - [How to arrange your folders](#how-to-arrange-your-folders)
+- [Several libraries](#several-libraries)
+- [Use the libraries you have in Emby](#use-the-libraries-you-have-in-emby)
 - [The token](#the-token)
 - [If it can't read your files](#if-it-cant-read-your-files)
 - [Watching away from home](#watching-away-from-home)
@@ -29,6 +31,7 @@ It is not affiliated with Emby.
 ## What you need
 
 - A computer or NAS that is on when you want to watch, with **Docker**. Docker runs programs in a closed box of their own, called a container. On a NAS it is usually an app you install from the NAS's own app store.
+- A 64-bit processor, which nearly every NAS and PC has. Older NAS models and small boards with a 32-bit ARM processor can't run it.
 - About 2 GB of free memory while Docker builds the server, which it does once and again at each update. After that the server itself needs little: 256 MB is plenty for most libraries.
 - The internet for that build. Once it is built, the server never goes online by itself.
 
@@ -180,6 +183,60 @@ The names at the top (`Films` and `Shows`) can be anything.
 
 After you add a file, refresh in the app to see it. Without that, the app can go on showing the list it has for a while.
 
+## Several libraries
+
+Without this you get **Films**, **Series** and **Other videos** from everything in the folder.
+To have libraries of your own, such as *Kids* beside *Films*, add a setting for each:
+
+```yaml
+    environment:
+      TOKEN: 'YOUR OWN PASSWORD'
+      LIBRARY_1: 'Films|films|/media/Films'
+      LIBRARY_2: 'Kids|mixed|/media/Kids|/media/More kids'
+```
+
+Each is a name, then `films`, `series` or `mixed`, then the folder or folders, with `|` between them.
+The folders are written as the server sees them, so they start with `/media`, and capital letters matter.
+The libraries show in the app in the order of their numbers.
+In a `docker run` command, each is a line such as `-e LIBRARY_1='Films|films|/media/Films' \`.
+
+Anything in a films library that isn't a film, or in a series library that isn't a series, is under **Other videos**.
+A folder that is in none of your libraries isn't shown.
+
+## Use the libraries you have in Emby
+
+If you run Emby 4.8 or later, this server can show the same libraries, with the same names and in the same order.
+Add two things under `volumes`:
+
+1. **Emby's `data` folder**, as `/emby`. It is the folder called `data` inside Emby's own configuration folder, and there is a file called `library.db` in it. Give it that folder, not the whole configuration folder.
+2. **Your video folders, with the lines Emby itself has** in its own compose file or `docker run` command, each with `:ro` added at the end.
+
+```yaml
+    volumes:
+      - '/PATH/TO/EMBY/data:/emby:ro'
+      - '/volume1/films:/mnt/share1:ro'
+      - '/volume1/shows:/mnt/share2:ro'
+```
+
+If Emby isn't in Docker, or you want other paths here, say which of Emby's folders is which with `EMBY_PATHS`, with `;` between two:
+
+```yaml
+    environment:
+      TOKEN: 'YOUR OWN PASSWORD'
+      EMBY_PATHS: '/mnt/share1=/media/films;D:\TV=/media/tv'
+```
+
+The server never guesses. A library whose folder it can't see is left out, and the log says which one and why.
+
+- **It takes** each library's name, type, folders and place in the list, the file types it ignores, whether it is left out of search, and whether its NFO reader is off.
+- **It leaves out** Emby's libraries of music, books and games, its collections and its live TV, since it is for videos in folders.
+- **It doesn't take** users, passwords, API keys, what you have watched, collections, or the posters and descriptions Emby keeps in its own folders. It never opens the files Emby keeps passwords and keys in, and never writes to Emby's folder.
+- **Everybody with the token sees every library,** also one Emby hides from some of its users.
+- **An Emby update can change how Emby keeps its libraries.** If this server can't read them any more, it goes on with the ones it had until it starts again. Then it shows the `/media` folder as it is, and says so in its log.
+- **Emby 4.8 keeps its list locked while it runs,** so the server makes a copy in the container's `/tmp` each time it has changed, and deletes the copy after reading it. If you run the container with `--read-only`, add `--tmpfs /tmp`, which takes as much memory as Emby's `library.db` is large. Later versions of Emby need neither.
+
+If you set `LIBRARY_1` too, your own libraries are used and Emby's aren't read.
+
 ## The token
 
 The token is the server's password.
@@ -227,6 +284,9 @@ With that on, your phone or TV reaches the server as if it were at home.
 | `PORT` | The port inside the container. You rarely need it: change the first number of `-p 8080:8080` instead. | `8080` |
 | `HOST` | The address the server listens on. Leave it out in Docker. | Every address |
 | `MEDIA_DIR` | The folder inside the container that your videos are in. | `/media` |
+| `LIBRARY_1`, `LIBRARY_2`… | Libraries of your own. See [Several libraries](#several-libraries). | Films, Series and Other videos |
+| `EMBY_DIR` | Where Emby's `data` folder is in the container. See [Use the libraries you have in Emby](#use-the-libraries-you-have-in-emby). | `/emby` |
+| `EMBY_PATHS` | Where Emby's folders are in this container, such as `/mnt/share1=/media/films`. | The same paths as in Emby |
 
 ## Updating
 
@@ -263,6 +323,10 @@ Look at the log first, with `docker logs yonto-media`, or under **Log** in Conta
 | The log says **This server isn't allowed to read** | See [If it can't read your files](#if-it-cant-read-your-files). |
 | The log says **Couldn't read**, and some folders | Everything else shows. For folders marked **not allowed**, see [If it can't read your files](#if-it-cant-read-your-files). |
 | The log says **There are more videos here than fit in this container's memory** | Give the container more memory. |
+| The log says **Emby's library … is at …, which this container can't see** | Add the volume line Emby has for that folder, or set `EMBY_PATHS`. If it says **which EMBY_PATHS makes** another folder, check that part of `EMBY_PATHS`. |
+| The log says **There is no library.db in /emby** | Give it the folder called `data` that is inside Emby's configuration folder. If that is the one it has, run the server as the user Emby runs as. |
+| The log says **Emby's library.db couldn't be copied (AccessDeniedException)** | The server's user isn't allowed to read it. Run the server as the user Emby runs as: see [If it can't read your files](#if-it-cant-read-your-files). |
+| The log says **Emby's library.db couldn't be read** | Emby was probably busy with it. The server tries again the next time it looks through your folders. |
 | Docker says **port is already allocated** | Another program uses 8080. Change the first number, for example `8090:8080`. |
 | The build stops with no clear reason | It has probably run out of memory. Close other programs, or build it on another computer. |
 | The app can't connect | Check that the address starts with `http://` and ends with the port, that both are on the same network, and that a firewall on the server's machine lets the port through. Opening `http://ADDRESS:8080/health` in a browser should show `"status":"ok"`. |

@@ -66,7 +66,7 @@ class Scans(
         var status = this.status.copy(running = false)
         try {
             val found = scanner.scan(library)
-            show(found.root, started)
+            show(found, started)
             status = ScanStatus(videos = found.videos, unreadableFolders = found.unreadable.size)
             val seconds = "%.1f".format((System.nanoTime() - started) / 1e9)
             log("Found ${found.videos} videos in $seconds s")
@@ -87,31 +87,30 @@ class Scans(
         }
     }
 
-    /** Makes [root] the library, by its names alone where a disk has thousands of small `.nfo` files to find, and then with what they say. */
-    private fun show(root: Folder, started: Long) {
-        if (library?.root !== root) shows = null
-        val folder = scanner.root
+    /** Makes what a scan [found] the library, by its names alone where a disk has thousands of small `.nfo` files to find, and then with what they say. */
+    private fun show(found: Scan, started: Long) {
+        if (library?.let { it.root === found.root && it.served.isSameAs(found.served) } != true) shows = null
         var read = 0
-        root.all().flatMap { it.sidecars }.forEach { file ->
+        found.root.all().flatMap { it.sidecars }.forEach { file ->
             if (shows == null && System.nanoTime() - started > NAMES_ALONE_NANOS) {
-                library = libraryOf(root)
+                library = libraryOf(found)
                 shows = Shown.NAMES
             }
-            if (!file.read(folder)) return@forEach
+            if (!file.read(found.served)) return@forEach
             if (++read % 256 == 0 && Memory.isNearlyFull()) throw TooManyVideos()
             if (shows == Shown.ALL) shows = Shown.NAMES
         }
         if (shows == Shown.ALL) return
-        library = libraryOf(root)
+        library = libraryOf(found)
         shows = Shown.ALL
     }
 
     private enum class Shown { NAMES, ALL }
 
-    private fun libraryOf(root: Folder): Library {
+    private fun libraryOf(found: Scan): Library {
         val grouping = this.grouping ?: LibraryGrouping()
         this.grouping = null
-        return Library(root, grouping).also { this.grouping = grouping }
+        return Library(found.root, found.served, grouping).also { this.grouping = grouping }
     }
 
     private fun named(folders: List<String>) = folders.take(NAMED).joinToString() + if (folders.size > NAMED) " and ${folders.size - NAMED} more" else ""

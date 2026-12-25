@@ -40,6 +40,8 @@ class Title(
     val added: Long,
     /** The folders at the top of the folder served that its files are in. */
     val topFolders: Set<String>,
+    /** The libraries named that its files are in. */
+    val libraries: Set<NamedLibrary>,
     private val beside: TitleSidecars?,
 ) {
     val nfo: Nfo? get() = beside?.nfo
@@ -56,12 +58,12 @@ class Title(
         get() = if (kind == Kind.OTHER) options.single().video.path.toString() else listOfNotNull(name, nfo?.title, nfo?.originalTitle, year).joinToString(" ")
 
     companion object {
-        fun of(id: String, film: Film, videos: (ScannedFile) -> Video, beside: LibrarySidecars): Title {
+        fun of(id: String, film: Film, videos: (ScannedFile) -> Video, beside: LibrarySidecars, served: Served): Title {
             val files = film.files.map(videos)
-            return title(id, Kind.FILM, film.title, film.year, files, files.map { Option(it.label, it) }, beside.of(film))
+            return title(id, Kind.FILM, film.title, film.year, files, files.map { Option(it.label, it) }, beside.of(film), served)
         }
 
-        fun of(id: String, series: Series, videos: (ScannedFile) -> Video, beside: LibrarySidecars): Title {
+        fun of(id: String, series: Series, videos: (ScannedFile) -> Video, beside: LibrarySidecars, served: Served): Title {
             val files = series.seasons.flatMap { season -> season.episodes.flatMap { it.files } }.map(videos)
             val options = series.seasons.flatMap { season ->
                 season.episodes.map { episode ->
@@ -70,12 +72,12 @@ class Title(
                     Option(episode.label(season.number), videos(file), about)
                 }
             }
-            return title(id, Kind.SERIES, series.title, series.year, files, options, beside.of(series))
+            return title(id, Kind.SERIES, series.title, series.year, files, options, beside.of(series), served)
         }
 
-        fun of(video: Video): Title = title("file.${video.place}", Kind.OTHER, video.label, null, listOf(video), listOf(Option(video.label, video)), null)
+        fun of(video: Video, served: Served): Title = title("file.${video.place}", Kind.OTHER, video.label, null, listOf(video), listOf(Option(video.label, video)), null, served)
 
-        private fun title(id: String, kind: Kind, name: String, year: Int?, files: List<Video>, options: List<Option>, beside: TitleSidecars?) =
-            Title(idOf("title\n$id"), kind, name, year, options, files.maxOf { it.modified }, files.mapNotNullTo(LinkedHashSet(1)) { it.topFolder }, beside)
+        private fun title(id: String, kind: Kind, name: String, year: Int?, files: List<Video>, options: List<Option>, beside: TitleSidecars?, served: Served) =
+            Title(idOf("title\n$id"), kind, name, year, options, files.maxOf { it.modified }, files.mapNotNullTo(LinkedHashSet(1)) { it.topFolder }, if (served.isWhole) emptySet() else files.flatMapTo(LinkedHashSet(1)) { served.librariesOf(it.path) }, beside)
     }
 }

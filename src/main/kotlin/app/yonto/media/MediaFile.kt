@@ -91,11 +91,11 @@ class Beside(folder: Path, file: Path, size: Long, modified: Long) : MediaFile(f
     @Volatile
     private var isRead = !fileName.lowercase().endsWith(".nfo")
 
-    /** Reads what an `.nfo` in the folder served, [root], says; false where it was read before or can't be now. */
-    fun read(root: Path): Boolean {
+    /** Reads what an `.nfo` in what is [served] says; false where it was read before or can't be now. */
+    fun read(served: Served): Boolean {
         if (isRead) return false
         nfo = try {
-            if (size > MAX_NFO_BYTES) null else root.resolve(path).realPathInside(root)?.let { file -> parseNfo(Files.newInputStream(file).use { it.readNBytes(MAX_NFO_BYTES) }) }
+            if (size > MAX_NFO_BYTES) null else served.fileAt(path)?.let { file -> parseNfo(Files.newInputStream(file).use { it.readNBytes(MAX_NFO_BYTES) }) }
         } catch (_: IOException) {
             return false
         }?.let { if (it.kind == NfoKind.Episode) it.ofAnEpisode() else it }

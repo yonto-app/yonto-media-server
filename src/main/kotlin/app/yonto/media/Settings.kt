@@ -14,22 +14,48 @@ class Settings(
     val port: Int = 8080,
     /** The address it listens on; null is every address. */
     val host: String? = null,
+    /** The libraries its owner names, in their order; with none, [folder] is served whole. */
+    val libraries: List<NamedLibrary> = emptyList(),
+    /** Emby's data folder, whose libraries are served where its owner names none here; null for no Emby. */
+    val embyFolder: Path? = null,
+    val embyPaths: EmbyPaths = EmbyPaths.NONE,
 ) {
     companion object {
         private const val MIN_TOKEN = 8
+        private val LIBRARY = Regex("LIBRARY_\\d{1,4}")
 
         fun fromEnvironment(env: Map<String, String> = System.getenv()): Settings {
             fun text(name: String) = env[name]?.trim()?.takeIf { it.isNotEmpty() }
             val port = text("PORT") ?: "8080"
             val folder = Path.of(text("MEDIA_DIR") ?: "/media")
             if (!Files.isDirectory(folder)) throw BadSettings("There is no folder at $folder. Add yours to the container with -v /path/to/your/videos:$folder:ro")
+            // Mounting it is enough; one named and not there is said so by the log.
+            val embyFolder = Path.of(text("EMBY_DIR") ?: "/emby").toAbsolutePath().takeIf { text("EMBY_DIR") != null || Files.isDirectory(it) }
+            if (embyFolder != null && overlap(folder, embyFolder)) {
+                throw BadSettings("Emby's data folder, at $embyFolder, and your videos, at $folder, can't be one inside the other, since that folder has Emby's passwords in it. Mount it at /emby.")
+            }
             return Settings(
                 folder = folder,
                 token = if (isOn("OPEN", text("OPEN"))) null else token(text("TOKEN")),
                 port = port.toIntOrNull()?.takeIf { it in 0..65535 } ?: throw BadSettings("PORT is $port, which is not a port number."),
                 host = text("HOST"),
+                libraries = libraries(env, folder.toAbsolutePath()),
+                embyFolder = embyFolder,
+                embyPaths = text("EMBY_PATHS")?.let(EmbyPaths::of) ?: EmbyPaths.NONE,
             )
         }
+
+        /** `LIBRARY_1`, `LIBRARY_2` and on, each `Films|films|/media/films|/media/more films`; a folder can be told from [folder]. */
+        private fun libraries(env: Map<String, String>, folder: Path): List<NamedLibrary> =
+            env.filter { (name, value) -> LIBRARY.matches(name) && value.isNotBlank() }.toSortedMap(compareBy({ it.removePrefix("LIBRARY_").toInt() }, { it })).map { (name, value) ->
+                val parts = value.split('|').map { it.trim() }
+                val type = parts.getOrNull(1)?.lowercase()?.let { word -> LibraryType.entries.firstOrNull { it.word == word } }
+                val folders = parts.drop(2).filter { it.isNotEmpty() }
+                if (parts[0].isEmpty() || type == null || folders.isEmpty()) {
+                    throw BadSettings("$name is $value: make it a name, then films, series or mixed, then its folder or folders, such as Films|films|$folder/films.")
+                }
+                NamedLibrary(parts[0], type, folders.map { folder.resolve(it).normalize() })
+            }
 
         private fun token(token: String?): String = when {
             token == null -> throw BadSettings(

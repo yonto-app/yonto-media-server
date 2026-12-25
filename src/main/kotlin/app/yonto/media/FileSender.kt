@@ -14,21 +14,19 @@ import java.nio.file.Path
 import java.nio.file.StandardOpenOption
 
 /** Sends files as they are, whole or the part a player asks for, a piece at a time whatever their size. */
-class FileSender(folder: Path, private val log: (String) -> Unit) {
-    private val root = folder.toRealPath()
-
+class FileSender(private val log: (String) -> Unit) {
     /** Whether [media] is where it was scanned, and not another that has taken its place since. */
-    fun isThere(media: MediaFile): Boolean = try {
-        fileOf(media)?.let(Files::size) == media.size
+    fun isThere(media: MediaFile, served: Served): Boolean = try {
+        fileOf(media, served)?.let(Files::size) == media.size
     } catch (_: IOException) {
         false
     }
 
     // Looked up at each request, since a link may lead somewhere else than when it was scanned.
-    private fun fileOf(media: MediaFile): Path? = root.resolve(media.path).realPathInside(root)?.takeIf(Files::isRegularFile)
+    private fun fileOf(media: MediaFile, served: Served): Path? = served.fileAt(media.path)?.takeIf(Files::isRegularFile)
 
-    fun send(exchange: HttpExchange, media: MediaFile) {
-        val file = fileOf(media)
+    fun send(exchange: HttpExchange, media: MediaFile, served: Served) {
+        val file = fileOf(media, served)
         if (file == null) {
             log("Asked for ${shown(media.path)}, which is gone, can't be reached or is a link out of the folder")
             throw Refused(404, "not_found")

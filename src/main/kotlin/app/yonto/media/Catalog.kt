@@ -9,25 +9,24 @@ import java.util.Locale
 
 /** The answers to the contract's requests, out of one [library], each file at its [addressOf]; null is its 404. */
 class Catalog(private val library: Library, private val addressOf: (MediaFile) -> String) {
-    fun categories(): CategoriesAnswer = CategoriesAnswer(library.kinds.map { WireCategory(it.category, it.words) })
+    fun categories(): CategoriesAnswer = CategoriesAnswer(library.sections.map { WireCategory(it.id, it.name) })
 
     fun filters(category: String): FiltersAnswer? {
-        val kind = kindOf(category) ?: return null
-        val sorts = Library.Sort.entries.filter { it != Library.Sort.YEAR || kind != Kind.OTHER }
-        val sort = WireFilter(SORT, "Sort by", sorts.map { WireOption(it.id, it.words, it.meaning) }, init = Library.Sort.ADDED.id, meaning = "sort")
+        val section = library.section(category) ?: return null
+        val sort = WireFilter(SORT, "Sort by", section.sorts.map { WireOption(it.id, it.words, it.meaning) }, init = Section.Sort.ADDED.id, meaning = "sort")
         // A folder served whole has one of these per film, which is no choice anybody can make.
-        val folders = library.topFolders[kind]?.takeIf { it.size in 2..MAX_FOLDER_OPTIONS }
+        val folders = section.topFolders.takeIf { it.size in 2..MAX_FOLDER_OPTIONS }
             ?.let { names -> WireFilter(FOLDER, "Folder", names.map { (id, name) -> WireOption(id, name) }) }
-        val genres = library.genres[kind]?.takeIf { it.isNotEmpty() }
+        val genres = section.genres.takeIf { it.isNotEmpty() }
             ?.let { names -> WireFilter(GENRE, "Genre", names.map { (id, name) -> WireOption(id, name) }, meaning = "genre") }
         return FiltersAnswer(listOfNotNull(genres, folders, sort))
     }
 
     fun listing(route: Route.Listing): ListingAnswer? {
-        val kind = kindOf(route.category) ?: return null
+        val section = library.section(route.category) ?: return null
         if (route.page < 1) return null
-        val sort = Library.Sort.entries.firstOrNull { it.id == route.filters[SORT] } ?: Library.Sort.ADDED
-        val listed = library.listed(kind, sort, route.filters[FOLDER], route.filters[GENRE])
+        val sort = Section.Sort.entries.firstOrNull { it.id == route.filters[SORT] } ?: Section.Sort.ADDED
+        val listed = section.listed(sort, route.filters[FOLDER], route.filters[GENRE])
         val from = (route.page - 1L) * PAGE
         val page = if (from >= listed.size) emptyList() else listed.drop(from.toInt()).take(PAGE)
         return ListingAnswer(page.map(::summary), route.page, hasMore = from + PAGE < listed.size)
@@ -51,8 +50,6 @@ class Catalog(private val library: Library, private val addressOf: (MediaFile) -
             credits = title.nfo?.let(::creditsOf),
         )
     }
-
-    private fun kindOf(category: String): Kind? = library.kinds.firstOrNull { it.category == category }
 
     private fun summary(title: Title) = WireTitle(
         id = title.id,

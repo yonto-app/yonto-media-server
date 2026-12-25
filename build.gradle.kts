@@ -18,6 +18,7 @@ kotlin {
 dependencies {
     implementation(project(":naming"))
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
+    implementation("org.xerial:sqlite-jdbc:3.53.4.0")
     testImplementation(kotlin("test"))
 }
 
@@ -27,7 +28,8 @@ application {
     // One small heap that is given back, since a NAS runs this beside everything else it does, and little of it kept for
     // what is new, since a third would be room a big library can't use (`Memory` in Scanner.kt). Only the quick compiler,
     // since the other takes 40 MB of its own while the first scan reads the names, and Docker ends a small container for it.
-    applicationDefaultJvmArgs = listOf("-XX:+UseSerialGC", "-XX:TieredStopAtLevel=1", "-XX:MaxRAMPercentage=50", "-XX:MaxNewSize=16m", "-XX:-UsePerfData")
+    // sqlite-jdbc loads a native library, which JDK 25 warns about unless allowed.
+    applicationDefaultJvmArgs = listOf("-XX:+UseSerialGC", "-XX:TieredStopAtLevel=1", "-XX:MaxRAMPercentage=50", "-XX:MaxNewSize=16m", "-XX:-UsePerfData", "--enable-native-access=ALL-UNNAMED")
 }
 
 tasks.test {

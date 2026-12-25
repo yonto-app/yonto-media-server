@@ -141,7 +141,8 @@ class FilesTest {
     fun `two names that aren't UTF-8 are two files`() {
         val (first, second) = listOf("%E9.mkv", "%E8.mkv").map { Video(Path.of(""), Path.of(URI("file:///$it")).fileName, 1, 0) }
         assertEquals(first.path.toString(), second.path.toString())
-        assertNotEquals(Title.of(first).id, Title.of(second).id)
+        val served = Served.whole(Path.of(""))
+        assertNotEquals(Title.of(first, served).id, Title.of(second, served).id)
         assertNotEquals(first.fileId, second.fileId)
     }
 

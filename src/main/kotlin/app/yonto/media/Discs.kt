@@ -22,29 +22,29 @@ object Discs {
 
     /**
      * The clip that is the film of the disc in [bdmv]: the one its longest playlist plays, or where no playlist can be
-     * read the largest. Null where that playlist plays several. Nothing outside [root] is read.
+     * read the largest. Null where that playlist plays several. Nothing outside what is [served] is read.
      */
-    fun filmOf(bdmv: Path, root: Path): Path? {
-        val clips = files(bdmv, "STREAM", "m2ts", root).associateBy { it.fileName.toString().substringBeforeLast('.').uppercase() }
+    fun filmOf(bdmv: Path, served: Served): Path? {
+        val clips = files(bdmv, "STREAM", "m2ts", served).associateBy { it.fileName.toString().substringBeforeLast('.').uppercase() }
         val sizes = clips.mapValues { Files.size(it.value) }
-        val main = files(bdmv, "PLAYLIST", "mpls", root).take(MAX_PLAYLISTS).mapNotNull { playlistOf(it, sizes) }.maxWithOrNull(compareBy(Playlist::length, Playlist::bytes))
+        val main = files(bdmv, "PLAYLIST", "mpls", served).take(MAX_PLAYLISTS).mapNotNull { playlistOf(it, sizes) }.maxWithOrNull(compareBy(Playlist::length, Playlist::bytes))
             ?: return clips.values.maxByOrNull { sizes.getValue(it.fileName.toString().substringBeforeLast('.').uppercase()) }
         return main.onlyClip?.let(clips::get)
     }
 
     /** The pictures the disc in [bdmv] carries of itself. */
-    fun picturesOf(bdmv: Path, root: Path): List<Path> =
-        DiscLayout.BLU_RAY.picturesPath.fold(bdmv as Path?) { folder, name -> folder?.let { folderIn(it, name, root) } }
-            ?.let { folder -> filesIn(folder, root) { isDiscPicture(it) } }.orEmpty()
+    fun picturesOf(bdmv: Path, served: Served): List<Path> =
+        DiscLayout.BLU_RAY.picturesPath.fold(bdmv as Path?) { folder, name -> folder?.let { folderIn(it, name, served) } }
+            ?.let { folder -> filesIn(folder, served) { isDiscPicture(it) } }.orEmpty()
 
-    private fun files(bdmv: Path, folder: String, extension: String, root: Path): List<Path> =
-        folderIn(bdmv, folder, root)?.let { inside -> filesIn(inside, root) { it.extension() == extension } }.orEmpty()
+    private fun files(bdmv: Path, folder: String, extension: String, served: Served): List<Path> =
+        folderIn(bdmv, folder, served)?.let { inside -> filesIn(inside, served) { it.extension() == extension } }.orEmpty()
 
-    private fun folderIn(folder: Path, name: String, root: Path): Path? =
-        folder.entries().firstOrNull { it.fileName.toString().equals(name, ignoreCase = true) }?.takeIf { it.realPathInside(root) != null && Files.isDirectory(it) }
+    private fun folderIn(folder: Path, name: String, served: Served): Path? =
+        folder.entries().firstOrNull { it.fileName.toString().equals(name, ignoreCase = true) }?.takeIf { served.inside(it) != null && Files.isDirectory(it) }
 
-    private fun filesIn(folder: Path, root: Path, isWanted: (name: String) -> Boolean): List<Path> =
-        folder.entries().sorted().filter { isWanted(it.fileName.toString()) && it.realPathInside(root)?.let(Files::isRegularFile) == true }
+    private fun filesIn(folder: Path, served: Served, isWanted: (name: String) -> Boolean): List<Path> =
+        folder.entries().sorted().filter { isWanted(it.fileName.toString()) && served.inside(it)?.let(Files::isRegularFile) == true }
 
     /** What is kept of a playlist: how long it plays, the bytes it reads, and its clip where it plays no other. */
     private class Playlist(val length: Long, val bytes: Long, val onlyClip: String?)
