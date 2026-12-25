@@ -66,7 +66,7 @@ docker logs yonto-media
 ```
 
 When it has read your folder, it says how many videos it found.
-You can add it in the app before that: it shows what it has found so far, and a refresh shows the rest.
+Add it in the app after that. Added sooner, it shows only what was found so far until you refresh. On a TV, close Yonto Player with **Force stop** in the TV's own settings and open it again.
 
 ## Start it with Docker Compose
 
@@ -105,7 +105,7 @@ Names of buttons can differ a little between versions.
 2. In **File Station**, make a folder for it, such as `docker/yonto-media`, upload the ZIP there and extract it. You get a folder called `yonto-media-server-main`.
 3. Find the path of your videos: in File Station, right-click the folder, choose **Properties** and copy **Location**. It looks like `/volume1/video`.
 4. In **Container Manager**, choose **Project**, then **Create**. Give it a name, such as `yonto-media`, and for its path choose the `yonto-media-server-main` folder.
-5. Choose to create the compose file there, and paste this, changing the part in capitals and, if yours is different, `/volume1/video`:
+5. For **Source**, choose to create a `docker-compose.yml`, and paste this, changing the part in capitals and, if yours is different, `/volume1/video`:
 
    ```yaml
    services:
@@ -123,7 +123,7 @@ Names of buttons can differ a little between versions.
          - '/volume1/video:/media:ro'
    ```
 
-6. Go on to the end and let it build and start. A small NAS can take a quarter of an hour or more.
+6. Go on to the end, leaving the web portal off, and choose to start the project once it is made. It builds the server first, which can take a small NAS a quarter of an hour or more. If it doesn't start by itself, select the project and choose **Action**, then **Build**, and then **Start**.
 7. Open the project's **Log**. It says how many videos it found.
 
 `user: "1026:100"` runs the server as the first account made on the NAS, which can usually read your shared folders.
@@ -182,7 +182,7 @@ Shows/
 The names at the top (`Films` and `Shows`) can be anything.
 [How to name movie and TV show files](https://player.yonto.app/docs/name-movie-and-tv-files/) has many more examples.
 
-After you add a file, refresh in the app to see it. Without that, the app can go on showing the list it has for a while.
+After you add a file, refresh in the app to see it, by pulling Home down on a phone. On a TV, use **Force stop** as [above](#start-it). Without that, the app can go on showing the list it has for a while.
 
 ## Several libraries
 
@@ -281,7 +281,7 @@ If you already run a reverse proxy, a program that gives your servers a name and
 
 - Give it a long token.
 - Set `BEHIND_PROXY` to `true`. The server then takes the address, HTTPS and the path from what the proxy tells it. Do this only when everybody comes through the proxy, since anybody else could make those up.
-- If videos or posters don't load through the proxy, also set `PUBLIC_URL` to the whole address you type in the app, such as `https://nas.example.com` or `https://example.com/media`. The app then uses that address at home as well.
+- Also set `PUBLIC_URL` to the whole address you type in the app, such as `https://nas.example.com` or `https://example.com/media`, if the server is under a path like the second one, if the proxy is nginx, or if the library shows but posters and videos don't load. The app then uses that address at home as well.
 
 ## Settings
 
@@ -309,7 +309,11 @@ docker compose build --pull
 docker compose up -d
 ```
 
-Without it, run the `docker build` command from [Start it](#start-it) again, then `docker rm -f yonto-media`, then the same `docker run` command as before.
+On a Synology NAS, download the ZIP again, delete everything in the `yonto-media-server-main` folder but `docker-compose.yml`, and extract the new ZIP where you extracted the old one, so that its files land in that folder.
+If you carried the image over from a computer, build and import it again instead.
+Then, in Container Manager, select the project and choose **Action**, then **Stop**, **Build** and **Start**.
+
+With plain Docker, run the `docker build` command from [Start it](#start-it) again, then `docker rm -f yonto-media`, then the same `docker run` command as before.
 
 ## What it doesn't do
 
@@ -332,18 +336,18 @@ Look at the log first, with `docker logs yonto-media`, or under **Log** in Conta
 | The log says **Found 0 videos** | The path before `:/media` is probably not the folder your videos are in, or the `-v` line is missing. Docker makes an empty folder when a path is wrong, and doesn't tell you. |
 | The log says **This server isn't allowed to read** | See [If it can't read your files](#if-it-cant-read-your-files). |
 | The log says **Couldn't read**, and some folders | Everything else shows. For folders marked **not allowed**, see [If it can't read your files](#if-it-cant-read-your-files). |
-| The log says **There are more videos here than fit in this container's memory** | Give the container more memory. |
+| The log says **There are more videos here than fit in this container's memory**, or **The memory ran out** | Give the container more memory. |
 | The log says **Emby's library … is at …, which this container can't see** | Add the volume line Emby has for that folder, or set `EMBY_PATHS`. If it says **which EMBY_PATHS makes** another folder, check that part of `EMBY_PATHS`. |
 | The log says **There is no library.db in /emby** | Give it the folder called `data` that is inside Emby's configuration folder. If that is the one it has, run the server as the user Emby runs as. |
 | The log says **Emby's library.db couldn't be copied (AccessDeniedException)** | The server's user isn't allowed to read it. Run the server as the user Emby runs as: see [If it can't read your files](#if-it-cant-read-your-files). |
 | The log says **Emby's library.db couldn't be read** | Emby was probably busy with it. The server tries again the next time it looks through your folders. |
 | Docker says **port is already allocated** | Another program uses 8080. Change the first number, for example `8090:8080`. |
 | The build stops with no clear reason | It has probably run out of memory. Close other programs, or build it on another computer. |
-| The app can't connect | Check that the address starts with `http://` and ends with the port, that both are on the same network, and that a firewall on the server's machine lets the port through. Opening `http://ADDRESS:8080/health` in a browser should show `"status":"ok"`. |
+| The app can't connect | Check that the address starts with `http://` and ends with the port, that both are on the same network, and that a firewall on the server's machine lets the port through. Behind a reverse proxy, the address is the proxy's own, usually with `https://` and no port. Opening that address with `/health` after it, such as `http://ADDRESS:8080/health`, in a browser should show `"status":"ok"`. |
 | The app says the sign-in is wrong | The token in the app isn't the one the server has. |
-| The log says **Wrong tokens keep coming from** an address | Something there has the wrong token and is trying again and again. After 20, that address gets one try every 5 seconds. If it is a device of yours, type the token again in its app. |
+| The log says **Wrong tokens keep coming from** an address | Something there has the wrong token and is trying again and again. After 20, that address gets one try every 5 seconds, unless the right token has come from it before. If it is a device of yours, type the token again in its app. |
 | The log says **A proxy passes requests on to this server** | See [Watching away from home](#watching-away-from-home). |
-| A film is missing | Refresh in the app. Then look under **Other videos**, and check the file's name. |
+| A film is missing | Refresh in the app, or on a TV choose **Force stop** for Yonto Player in its settings and open it again. Then look under **Other videos**, and check the file's name. |
 | A film won't play | Try it from the same device another way. The server sends the file as it is, so it is usually a format the device can't play. |
 
 ## For developers
@@ -357,8 +361,8 @@ How names are read is in `naming/`, which is the code Yonto Player itself uses.
 docker build -t yonto-media-server .
 ```
 
-This repository is exported from the one Yonto Player is developed in, so its files are replaced at each release.
-Issues are welcome here.
+This repository is exported from the one Yonto Player is developed in.
+Issues and pull requests are welcome: [CONTRIBUTING.md](CONTRIBUTING.md) says what happens to them.
 
 ## Licence
 

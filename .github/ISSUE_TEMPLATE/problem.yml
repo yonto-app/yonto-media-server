@@ -1,0 +1,20 @@
+name: Something goes wrong
+description: The server doesn't start, a video is missing, or something else isn't right
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens, and what did you expect?
+    validations:
+      required: true
+  - type: input
+    id: machine
+    attributes:
+      label: What does the server run on?
+      description: The NAS or computer, and how you started it, such as Container Manager, Compose or docker run.
+  - type: textarea
+    id: log
+    attributes:
+      label: What does the log say?
+      description: The log of the container, from "docker logs yonto-media" or under Log in Container Manager. Take out any names or addresses you'd rather not show. Never put your token here, since everybody can read this page.
+      render: text

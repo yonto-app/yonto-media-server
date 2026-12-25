@@ -4,9 +4,11 @@ import java.io.OutputStream
 import java.net.Socket
 import java.nio.channels.spi.AbstractInterruptibleChannel
 import java.nio.file.Path
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -118,12 +120,24 @@ class FrontTest {
         val goOn = CountDownLatch(1)
         // The scan says so as it starts, and is held there.
         Harness(log = { if (it.startsWith("Looking through")) goOn.await() }, fill = ::fill).serve { server ->
-            val answer = server.get("/v1/categories")
-            assertEquals(200, answer.statusCode())
-            assertEquals("*", answer.headers().firstValue("Vary").get())
+            // Asked before anything is found, it is held for longer than a request while a scan goes on is, and not told of an empty library.
+            val asked = CompletableFuture.supplyAsync { server.get("/v1/categories") }
+            assertFailsWith<TimeoutException> { asked.get(Scans.SHORT_WAIT_SECONDS + 1, TimeUnit.SECONDS) }
             goOn.countDown()
+            val answer = asked.get()
+            assertEquals(200, answer.statusCode())
+            assertTrue("Films" in answer.body().decodeToString())
+            assertEquals("*", answer.headers().firstValue("Vary").get())
             while (server.get("/v1/categories").headers().firstValue("Vary").isPresent) Thread.sleep(20)
             assertEquals(listOf("Jaws"), server.titles("/v1/search?q=jaws"))
+        }
+
+        // A title nobody has found yet is answered while the app still waits, though it is looked for twice.
+        val never = CountDownLatch(1)
+        Harness(log = { if (it.startsWith("Looking through")) never.await() }, fill = ::fill).serve { server ->
+            val asked = CompletableFuture.supplyAsync { server.get("/v1/media/unknown").statusCode() }
+            assertEquals(503, asked.get(Scans.LONG_WAIT_SECONDS + 5, TimeUnit.SECONDS))
+            never.countDown()
         }
 
         Harness(fill = { folder -> listOf("A/One (2001).mkv", "B/Two (2002).mkv", "C/Three (2003).mkv").forEach { folder.video(it) } }).serve { server ->

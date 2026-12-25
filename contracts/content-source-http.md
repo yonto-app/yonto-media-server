@@ -523,13 +523,13 @@ row in Settings, which is where a viewer goes to fix it — so keep it to one
 sentence that fits a row. And `unauthenticated(message)` is under those rules
 now too: the app used to drop it, which is why some plugins passed an id there. It is read twice as well, but on the Settings row it
 goes on a line of its own under the row's fixed status line rather than in place
-of it — *Login: Expired* for 低调影视, whose line is the one offering to log in
-again, and *Connection: Authentication failed* for any other source
+of it — *Login: Expired* for a source whose cookie login the host drives, and
+whose line is the one offering to log in again, and *Connection: Authentication failed* for any other source
 ; an `unauthenticated()` with no message leaves the row
 with the fixed line alone.
 
 **`unauthenticated(message, { signIn: false })` declines the host's sign-in.** For a
-plugin whose login a host runs (a `linkLogin`, or 低调影视's cookie login), every
+plugin whose login a host runs (a `linkLogin`, or a cookie login), every
 `unauthenticated` raised while the host holds no session is offered to the viewer as that
 sign-in, whatever it refused: the host cannot tell what a refusal was about. A `linkLogin`
 plugin can ask `yonto.session.linked()` whether one is held; a cookie login's plugin is not
@@ -659,8 +659,8 @@ has that server to solve this on.
   category id — doesn't exist on the source.
 - Raise `unauthenticated(message)` when the source's own session, cookie, or
   token has expired or was rejected, so the app can say so instead of showing
-  a generic error: *login has expired* for 低调影视, whose Settings row offers
-  to log in again, and *refused access* for any other source, which is sent
+  a generic error: *login has expired* for a source whose cookie login the host
+  drives, and whose Settings row offers to log in again, and *refused access* for any other source, which is sent
   to its editor. Pass a message saying what to do when editing the source
   can't fix it, since the message wins over that fallback. Where a host runs
   the source's login and the refusal is one it would not answer (a typed
@@ -717,10 +717,9 @@ has that server to solve this on.
   scraping, and **name the part of the source that failed rather than the source** — the
   headline above it is already `Can't reach <source>`, so a `reason` that opens with the
   source's name says it twice. `xptv-js` gets this right with `This source's website isn't available right now.`,
-  which names the part of the source that failed, its site rather than its program; `ddys`
-  and `iyingshi` both get it wrong today with
-  `低调影视暂时无法访问` and `爱影视暂时无法访问` under a headline that already said so
-.
+  which names the part of the source that failed, its site rather than its program. A plugin for
+  a site called 示例影视 would get it wrong with `示例影视暂时无法访问` under a headline
+  that already said so.
 
   Keep it short, but a second sentence earns its place when it says something only the
   plugin could know — that a source of several libraries has others to try, say, because
@@ -803,10 +802,10 @@ Such a source exports `getSubSources()`:
 ```json
 {
   "items": [
-    { "id": "suoni", "name": "索尼资源", "available": true },
-    { "id": "liangzi", "name": "量子资源", "available": false }
+    { "id": "site-a", "name": "甲资源", "available": true },
+    { "id": "site-b", "name": "乙资源", "available": false }
   ],
-  "activeId": "suoni"
+  "activeId": "site-a"
 }
 ```
 
@@ -908,10 +907,9 @@ What this deliberately does **not** promise is freshness. A cooldown that ended 
 because that is a fact the source already holds. A library that recovered early, or died
 since the source last spoke to it, is not — finding that out is a probe, one request per
 library, and that is `checkHealth`, which a host runs where a viewer is not waiting on a
-dialog. See `docs/design/2026-09-20-the-picker-asks-again.md` for why the cheap half is
-worth having on its own. That holds where a library is one request; where it is a
-third-party plugin to fetch and compile it does not, and the next subsection says what
-`checkHealth` answers instead.
+dialog. The cheap half is worth having on its own, since it costs no request. That holds where a
+library is one request; where it is a third-party plugin to fetch and compile it does not, and
+the next subsection says what `checkHealth` answers instead.
 
 Both are optional, and a source that is one library exports neither.
 **This is a plugin-only surface**: there is no `/v1/sub-sources`, because an HTTP provider
@@ -1131,8 +1129,7 @@ Only what the manifest wrote, never the reach its config adds: a `url` field's h
 anything a `hostsFromConfig` or `runsFetchedCode` plugin may fetch, is somewhere the plugin
 may *ask*, not somewhere its viewer's token should follow the player. So an author whose
 stream's segments or redirects land on a CDN that wants the same headers lists that CDN in
-`allowedHosts`, where a review sees it. Nothing measured needs it today (taiav.com's
-playlist names segments on `v16cdn.snmovie.com`, which serves them without).
+`allowedHosts`, where a review sees it. Nothing measured needs it today.
 
 **A linked source's server credential goes on its posters and streams too, from the host.** For
 a plugin whose `linkLogin` the host runs (see *A login the viewer finishes elsewhere*), the
@@ -2076,8 +2073,8 @@ refuses a manifest that declares one below that version.
 knowing how to tell "logged in" from "still on the form", which is a fact about one site
 that no manifest carries — so a host may answer a capability naming a site it knows and
 ignore every other, and the Android app does exactly that today.
-`contracts/driven-logins.json` lists the pages it drives, by capability type: a `cookieLogin`
-at `https://ddys.app`. `pointerLogin`, which was in the schema and deferred, is refused since
+`contracts/driven-logins.json` lists the pages it drives, by capability type: one site's, for a
+`cookieLogin`. `pointerLogin`, which was in the schema and deferred, is refused since
 contract 17: a type both hosts accepted and ignored was a trap, and a page that needs real clicks
 is what every host browser is already for.
 
@@ -2107,8 +2104,7 @@ so a challenge that passes the rules above shows as needing a check, and it hold
 clearance as below. The browser a viewer passes the check in, and the rerun that proves it,
 are the viewer phase, still to come, so nothing on a television writes a clearance yet.
 Declaring a `browserCheck` needs `contractVersion` 17 all the same, and it is what the install
-dialog discloses. See `docs/design/2026-09-23-a-challenge-the-viewer-clears.md`, and
-*`CHALLENGED` asks for a browser* above for how a plugin asks.
+dialog discloses. See *`CHALLENGED` asks for a browser* above for how a plugin asks.
 
 Once a viewer has passed a check at a site, `yonto.fetch` does three things on every hop to
 that site, by scheme and host exactly (on any port, as a browser scopes a cookie, but not a
@@ -2154,7 +2150,7 @@ the account's list of servers is and which of its fields is a credential or says
 the server, what a server at a typed address is asked about itself, and which header each credential
 goes in and how its value is written (`Bearer {credential}`, or the bare credential). A new service
 is a new entry there, and a changed one is an app release; a plugin chooses none of it, because a manifest that could name the fields could
-name the wrong ones. See `docs/design/2026-09-24-a-code-the-viewer-links.md`.
+name the wrong ones.
 
 **The host holds the account and talks to it alone.** The credential the sign-in wins is kept
 beside the profile, and goes on the host's own request for the account's servers and on nothing
@@ -2266,11 +2262,11 @@ two host-held credentials on one source with no merge rule. It refuses a call to
 A manifest says which of the two it is, in `provides`:
 
 ```json
-"provides": "source"        // this plugin is a source: ddys, iyingshi
+"provides": "source"        // this plugin is a source: one site, at an address it knows
 "provides": "source-type"   // this plugin is a kind of source: jellyfin, emby
 ```
 
-A **source** knows its own address. 低调影视 is one site, the manifest carries it as a
+A **source** knows its own address. It is one site, the manifest carries its address as a
 `siteUrl` default, and the form a viewer would be shown has nothing in it they could
 answer differently — so installing the plugin writes that profile and makes it active,
 having asked nothing. A **kind of source** lives only where its owner put it: a Jellyfin,

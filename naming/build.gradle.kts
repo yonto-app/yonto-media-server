@@ -20,5 +20,12 @@ kotlin {
             }
         }
         jvmMain { kotlin.setSrcDirs(listOf(sources.resolve("jvmMain/kotlin"))) }
+        commonTest {
+            kotlin.setSrcDirs(listOf(sources.resolve("commonTest/kotlin")))
+            dependencies { implementation(kotlin("test")) }
+        }
     }
 }
+
+// So that `./gradlew test` runs these too.
+tasks.register("test") { dependsOn("jvmTest") }

@@ -28,6 +28,13 @@ class Scans(
 
     @Volatile
     private var library: Library? = null
+        set(value) {
+            field = value
+            hasSome.complete(Unit)
+        }
+
+    /** Done once there is a library to show. */
+    private val hasSome = CompletableFuture<Unit>()
 
     /** Whether a scan has come to its end since the server started; until then the library holds only what it has found so far. */
     @Volatile
@@ -44,11 +51,14 @@ class Scans(
 
     /**
      * The library now, or as it last was where a new scan takes long, what the first has found so far included; null where
-     * the folder can't be read. [fresh] is a viewer refreshing, who waits longer to be shown a file copied in a moment ago.
+     * the folder can't be read. [fresh] is a viewer refreshing, who waits longer to be shown a file copied in a moment ago,
+     * as does one who asks before anything is found: a television shows an empty source as empty until it is told to ask again.
      */
     fun library(fresh: Boolean): Library? {
         val scan = scanIfOlderThan(if (fresh || !hasFinished) FRESH_MILLIS else STALE_MILLIS)
         try {
+            // Not a request's second, fresh look, which would double a wait the apps give 20 seconds.
+            if (scan != null && !fresh && library == null) scan.waitForAny(hasSome, LONG_WAIT_SECONDS)
             scan?.waitUntil(if (fresh) LONG_WAIT_SECONDS else SHORT_WAIT_SECONDS)
         } catch (_: TimeoutException) {
             return library ?: Library.EMPTY
@@ -166,6 +176,11 @@ class Scans(
         fun waitUntil(seconds: Long) {
             val left = TimeUnit.SECONDS.toNanos(seconds) - (System.nanoTime() - since)
             done.get(maxOf(0, left), TimeUnit.NANOSECONDS)
+        }
+
+        /** Until it ends or [some] is done, and [seconds] from now at most. */
+        fun waitForAny(some: CompletableFuture<Unit>, seconds: Long) {
+            CompletableFuture.anyOf(done, some).get(seconds, TimeUnit.SECONDS)
         }
     }
 

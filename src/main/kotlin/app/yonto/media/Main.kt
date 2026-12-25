@@ -29,9 +29,12 @@ fun main() {
     Runtime.getRuntime().addShutdownHook(Thread(server::close))
     println("Yonto Media Server on port ${server.port}, serving ${settings.folder}")
     println(
-        settings.publicUrl?.let { "In Yonto Player, type $it as the server's address." }
-            ?: ("In Yonto Player, type this machine's own address and the port, such as http://192.168.1.10:${server.port}. " +
-                "Where -p gives the port another number in Docker, type that one."),
+        when {
+            settings.publicUrl != null -> "In Yonto Player, type ${settings.publicUrl} as the server's address."
+            settings.behindProxy -> "In Yonto Player, type the address your proxy answers at, such as https://nas.example.com."
+            else -> "In Yonto Player, type this machine's own address and the port, such as http://192.168.1.10:${server.port}. " +
+                "Where -p gives the port another number in Docker, type that one."
+        },
     )
     if (settings.token == null) println("OPEN is on: anybody who can reach this server can see and play everything in the folder.")
 }
