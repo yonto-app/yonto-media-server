@@ -239,10 +239,13 @@ private fun seasonsDisjoint(first: List<PlacedEpisode>, second: List<PlacedEpiso
 private fun commonSpelling(titles: List<String>): String =
     titles.groupingBy { it }.eachCount().entries.maxWithOrNull(compareBy<Map.Entry<String, Int>> { it.value }.thenBy { -titles.indexOf(it.key) })!!.key
 
+/** A series' seasons by number, a run with none first and the specials (season 0) last. */
+val SEASON_ORDER: Comparator<Season> = compareBy({ it.number == 0 }, { it.number ?: Int.MIN_VALUE })
+
 private fun seasonsOf(items: List<PlacedEpisode>): List<Season> =
     items.groupBy { it.season }.map { (number, inSeason) ->
         val episodes = inSeason.groupBy { it.parsed.episodes to it.parsed.airDate }.map { (key, same) ->
             LibraryEpisode(key.first, key.second, same.firstNotNullOfOrNull { it.parsed.episodeTitle }, same.map { it.file }, same.all { it.seasonByFolder })
         }
         Season(number, episodes.sortedWith(compareBy<LibraryEpisode> { it.numbers.firstOrNull() ?: Int.MAX_VALUE }.thenBy { it.airDate?.let { d -> d.year * 10000 + d.month * 100 + d.day } ?: Int.MAX_VALUE }))
-    }.sortedBy { it.number ?: Int.MIN_VALUE }
+    }.sortedWith(SEASON_ORDER)

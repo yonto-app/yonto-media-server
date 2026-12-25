@@ -246,7 +246,8 @@ by the host's own parser and cannot be.
   options line by line so auto-play continues on the same line.
 - `season` (optional) is which season of a series the option belongs to, as
   an integer. The app lists a line's episodes in one headed section per
-  season, in the order the seasons are first seen; omit it for a title that
+  season, in the order the seasons are first seen but for season 0, its
+  specials, which are listed last; omit it for a title that
   isn't divided into seasons and the options are listed as one plain run.
   It groups only — the `label` should still say what the option is on its
   own, since the player's title bar and History show it with no heading

@@ -45,7 +45,7 @@ class FilesLibraryTest {
         val series = library.series.single()
         assertEquals("Show Name", series.title)
         assertEquals(2019, series.year)
-        assertEquals(listOf(0, 1, 2), series.seasons.map { it.number })
+        assertEquals(listOf(1, 2, 0), series.seasons.map { it.number })
         assertEquals(listOf(listOf(1), listOf(2)), series.episodes(1))
         assertEquals(listOf(listOf(1)), series.episodes(2))
     }

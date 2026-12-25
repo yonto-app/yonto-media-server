@@ -1,5 +1,5 @@
 {
-  "about": "Folders of videos, and the films and series they make. Every reader of a folder is held to it: the apps' files library and the media server. A film or a series is told as `Title (year)`, each of its options as its label and the file it plays; `other` is the videos no name places. `texts` is the files whose words are read. `ids` is a title's ids in the public databases, `about` its pictures and what its `.nfo` says, `stills` the picture beside an episode's file, and `subtitles` the files beside a video, each with its language and whether it is forced or on by default. Titles come in the order of their names, less a leading The, A or An, and episodes and copies in the order a person counts, 2 before 10.",
+  "about": "Folders of videos, and the films and series they make. Every reader of a folder is held to it: the apps' files library and the media server. A film or a series is told as `Title (year)`, each of its options as its label and the file it plays; `other` is the videos no name places. `texts` is the files whose words are read. `ids` is a title's ids in the public databases, `about` its pictures and what its `.nfo` says, `stills` the picture beside an episode's file, and `subtitles` the files beside a video, each with its language and whether it is forced or on by default. Titles come in the order of their names, less a leading The, A or An, and episodes and copies in the order a person counts, 2 before 10, with a series' specials after its seasons.",
   "cases": [
     {
       "name": "a film in a folder of its own, and films loose in one",
@@ -144,13 +144,13 @@
       ],
       "series": {
         "The Wire (2002)": {
-          "S00E01": "Shows/The Wire (2002)/Specials/The Wire - S00E01 - Prequel.mkv",
-          "S00E02": "Shows/The Wire (2002)/Season 00/The Wire - S00E02 - Making Of.mkv",
           "S01E01": "Shows/The Wire (2002)/Season 1/The Wire - S01E01 - The Target.mkv",
           "S01E02": "Shows/The Wire (2002)/Season 1/The Wire - 1x02 - The Detail.mkv",
           "S01E03-E04": "Shows/The Wire (2002)/Season 1/The Wire - S01E03-E04.mkv",
           "S01E05": "Shows/The Wire (2002)/Season 1/05 - The Pager.mkv",
-          "S02E01": "Shows/The Wire (2002)/Season 02/The.Wire.S02E01.1080p.mkv"
+          "S02E01": "Shows/The Wire (2002)/Season 02/The.Wire.S02E01.1080p.mkv",
+          "S00E01": "Shows/The Wire (2002)/Specials/The Wire - S00E01 - Prequel.mkv",
+          "S00E02": "Shows/The Wire (2002)/Season 00/The Wire - S00E02 - Making Of.mkv"
         }
       }
     },
