@@ -1,0 +1,224 @@
+package app.yonto.media
+
+import app.yonto.content.library.isNfoName
+import app.yonto.content.library.isSidecarName
+import app.yonto.content.library.videoStemOf
+import java.io.IOException
+import java.nio.file.AccessDeniedException
+import java.nio.file.DirectoryIteratorException
+import java.nio.file.FileSystemException
+import java.nio.file.Files
+import java.nio.file.NoSuchFileException
+import java.nio.file.Path
+import java.nio.file.attribute.BasicFileAttributes
+
+/** The extensions the app plays, as its own files library takes them, and the type each is sent as. */
+val VIDEO_TYPES = mapOf(
+    "mp4" to "video/mp4",
+    "m4v" to "video/mp4",
+    "mkv" to "video/x-matroska",
+    "webm" to "video/webm",
+    "mov" to "video/quicktime",
+    "avi" to "video/x-msvideo",
+    "ts" to "video/mp2t",
+    "m2ts" to "video/mp2t",
+    "wmv" to "video/x-ms-wmv",
+    "flv" to "video/x-flv",
+    "mpg" to "video/mpeg",
+    "mpeg" to "video/mpeg",
+    "3gp" to "video/3gpp",
+    "rmvb" to "application/vnd.rn-realmedia-vbr",
+    "iso" to "application/x-iso9660-image",
+)
+
+private val PICTURE_TYPES = mapOf("jpg" to "image/jpeg", "jpeg" to "image/jpeg", "png" to "image/png", "webp" to "image/webp")
+
+private val SUBTITLE_TYPES = mapOf("srt" to "application/x-subrip", "vtt" to "text/vtt", "ass" to "text/x-ssa", "ssa" to "text/x-ssa")
+
+/** Every type of file there is an address for. */
+val MEDIA_TYPES = VIDEO_TYPES + PICTURE_TYPES + SUBTITLE_TYPES
+
+/** What a NAS or Windows keeps beside the videos: thumbnails, snapshots, what was deleted, and the disk's own folders. */
+private val NOT_THE_VIEWERS = setOf(
+    "@eadir", "#recycle", "#snapshot", "@recycle", "@recently-snapshot", "\$recycle.bin", "system volume information", "lost+found",
+)
+
+/** The folder served, [root], as it was found, each folder in it that couldn't be read, with why, and the [discs] whose film isn't one clip. */
+class Scan(val root: Folder, val videos: Int, val unreadable: List<String>, val discs: List<String>)
+
+/**
+ * Lists the videos under [folder], reading names alone. A link is followed only where it leads inside [folder], and one
+ * to a folder only once, so a link to a folder above itself ends.
+ */
+class Scanner(private val folder: Path) {
+    val root: Path get() = folder.toRealPath()
+
+    /**
+     * The videos there now, what in [known] hasn't changed as the same objects.
+     * @throws IOException when [folder] itself can't be listed.
+     */
+    fun scan(known: Library?): Scan = Walk(root, known).run()
+
+    private class Walk(private val root: Path, private val known: Library?) {
+        private var videos = 0
+        private var newFiles = 0
+        private val linkedFolders = mutableSetOf<Path>()
+        private val unreadable = mutableListOf<String>()
+        private val discs = mutableListOf<String>()
+
+        fun run(): Scan = list(root, emptyList(), known?.root, emptyList()).let { Scan(it, videos, unreadable, discs) }
+
+        /** [folder], which can't be read now, as it was, less what is [ignored] since. */
+        private fun kept(folder: Folder, ignored: List<Ignored>): Folder {
+            fun isKept(name: String, isFolder: Boolean) = ignored.none { it.keepsOut(folder.names + name, isFolder) }
+            val left = Folder(
+                folder.names,
+                folder.videos.filter { isKept(it.entryIn(folder), it.isDisc) }.onEach { videos++ },
+                folder.folders.filter { isKept(it.name, isFolder = true) }.map { kept(it, ignored) },
+                folder.sidecars,
+                folder.subtitles,
+                folder.id,
+            )
+            return if (left.isSameAs(folder)) folder else left
+        }
+
+        /** The name of what holds this file, or is it, right in [folder]. */
+        private fun MediaFile.entryIn(folder: Folder): String = path.getName(folder.names.size).toString()
+
+        private fun skipped(entry: Path, failure: IOException) {
+            unreadable += shown(root.relativize(entry)) + if (failure is AccessDeniedException) " (not allowed)" else " (${(failure as? FileSystemException)?.reason ?: failure::class.simpleName})"
+        }
+
+        private fun list(folder: Path, names: List<String>, before: Folder?, above: List<Ignored>): Folder {
+            val here = root.relativize(folder)
+            // In one order, since a disk may list them in another each time.
+            val entries = folder.entries().sorted()
+            if (Ignored.hides(entries)) return Folder(names, emptyList(), emptyList(), emptyList()).let { hidden -> before?.takeIf(hidden::isSameAs) ?: hidden }
+            val ignored = above + listOfNotNull(Ignored.of(entries, names.size, root))
+            val found = mutableListOf<Video>()
+            val beside = mutableListOf<Beside>()
+            val subtitles = mutableListOf<Subtitle>()
+            val folders = mutableListOf<Folder>()
+            val foldersBefore = before?.folders.orEmpty().associateBy { it.name }
+            var looked = 0
+            val refused = mutableListOf<Path>()
+
+            val filesBefore by lazy { before?.run { videos + sidecars + subtitles }.orEmpty().groupBy { it.entryIn(before!!) } }
+
+            fun keep(name: String) {
+                filesBefore[name].orEmpty().forEach { file ->
+                    when (file) {
+                        is Video -> found += file.also { videos++ }
+                        is Beside -> beside += file
+                        is Subtitle -> subtitles += file
+                    }
+                }
+                foldersBefore[name]?.let { folders += kept(it, ignored) }
+            }
+            entries.forEach { entry ->
+                val name = entry.fileName.toString()
+                if (name.startsWith('.') || name.lowercase() in NOT_THE_VIEWERS) return@forEach
+                // One that can't be looked at now is the folder it was.
+                val isFolder = ignored.isNotEmpty() && (Files.isDirectory(entry) || name in foldersBefore)
+                if (ignored.any { it.keepsOut(names + name, isFolder) }) return@forEach
+                val target = if (Files.isSymbolicLink(entry)) entry.realPathInside(root) ?: return@forEach else null
+                looked++
+                val attributes = try {
+                    Files.readAttributes(entry, BasicFileAttributes::class.java)
+                } catch (_: NoSuchFileException) {
+                    return@forEach
+                } catch (failure: IOException) {
+                    if (failure is AccessDeniedException) refused.add(entry) else skipped(entry, failure)
+                    keep(name)
+                    return@forEach
+                }
+                when {
+                    attributes.isDirectory -> if (target == null || !entry.startsWith(target) && linkedFolders.add(target)) {
+                        val counted = videos
+                        try {
+                            if (isDisc(entry, name)) {
+                                filmOf(entry)?.let { film ->
+                                    val pictures = Folder(names + name, emptyList(), emptyList(), picturesOf(entry), id = film.place)
+                                    found += film
+                                    folders += foldersBefore[name]?.takeIf(pictures::isSameAs) ?: pictures
+                                }
+                            } else {
+                                folders += list(entry, names + name, foldersBefore[name], ignored)
+                            }
+                        } catch (failure: IOException) {
+                            skipped(entry, failure)
+                            videos = counted
+                            keep(name)
+                        }
+                    }
+                    !attributes.isRegularFile -> Unit
+                    name.extension() in VIDEO_TYPES -> found += known(Video(here, entry.fileName, attributes.size(), attributes.lastModifiedTime().toMillis()))
+                    name.extension() in SUBTITLE_TYPES -> subtitles += known(Subtitle(here, entry.fileName, attributes.size(), attributes.lastModifiedTime().toMillis()))
+                    name.extension() in PICTURE_TYPES || isNfoName(name) -> beside += Beside(here, entry.fileName, attributes.size(), attributes.lastModifiedTime().toMillis())
+                }
+            }
+            val stems = found.mapTo(HashSet()) { videoStemOf(it.name) }
+            // A folder that can be listed and not entered refuses everything in it. One refused among others is a share mounted there.
+            if (refused.isNotEmpty() && refused.size == looked) throw AccessDeniedException(folder.toString())
+            refused.forEach { skipped(it, AccessDeniedException(it.toString())) }
+            val now = Folder(names, found, folders, beside.filter { isSidecarName(it.name, stems) }.map(::known), subtitles)
+            return before?.takeIf(now::isSameAs) ?: now
+        }
+
+        private fun isDisc(folder: Path, name: String): Boolean = name.equals("BDMV", ignoreCase = true) && folder.entries().let { Discs.isDisc(name, it) && !Ignored.hides(it) }
+
+        private fun filmOf(disc: Path): Video? {
+            val clip = Discs.filmOf(disc, root)
+            if (clip == null) discs += shown(root.relativize(disc))
+            return clip?.let { known(Video(root.relativize(it.parent), it.fileName, Files.size(it), Files.getLastModifiedTime(it).toMillis(), isDisc = true)) }
+        }
+
+        /** The pictures the disc in [folder] carries of itself. */
+        private fun picturesOf(folder: Path): List<Beside> = try {
+            Discs.picturesOf(folder, root).map { known(Beside(root.relativize(it.parent), it.fileName, Files.size(it), Files.getLastModifiedTime(it).toMillis())) }
+        } catch (_: IOException) {
+            emptyList()
+        }
+
+        private inline fun <reified T : MediaFile> known(file: T): T {
+            if (file is Video) videos++
+            (known?.unchanged(file) as? T)?.let { return it }
+            // Only what is new takes memory, so a library that nearly fills it goes on being scanned.
+            if (++newFiles % 2048 == 0 && Memory.isNearlyFull()) throw TooManyVideos()
+            return file
+        }
+    }
+}
+
+/** More videos than fit in memory with room left to answer anybody. */
+class TooManyVideos : RuntimeException()
+
+/** What the heap holds, looked at only after a collection where it seems full, since most of that is usually garbage. */
+object Memory {
+    private const val NEARLY_FULL = 0.75
+
+    fun isNearlyFull(): Boolean {
+        if (used() < NEARLY_FULL) return false
+        System.gc()
+        return used() >= NEARLY_FULL
+    }
+
+    private fun used(): Double = with(Runtime.getRuntime()) { (totalMemory() - freeMemory()).toDouble() / maxMemory() }
+}
+
+/** What is right in this folder. */
+fun Path.entries(): List<Path> = try {
+    Files.newDirectoryStream(this).use { it.toList() }
+} catch (e: DirectoryIteratorException) {
+    throw e.cause!!
+}
+
+/** Where this leads once every link in it is followed, or null when that is outside [root] or nowhere. */
+fun Path.realPathInside(root: Path): Path? =
+    try {
+        toRealPath().takeIf { it.startsWith(root) }
+    } catch (_: IOException) {
+        null
+    }
+
+fun String.extension(): String = substringAfterLast('.', "").lowercase()

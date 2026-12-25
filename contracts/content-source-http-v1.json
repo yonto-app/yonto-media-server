@@ -1,0 +1,158 @@
+{
+  "$comment": "What the apps ask of a server that speaks content-source-http.md, and what they make of its answers. `requests` are the calls as they reach the server: the target is path and query exactly as sent, below the server's base URL. `answers` are a server's answers to one call: `body` is JSON, `text` is sent as written, and the app either `reads` the fields named or `fails` as the contract's Errors section names it. HttpContractVectorsTest holds the apps to both.",
+  "baseUrl": "https://media.example.test/yonto/",
+  "token": "vector-token",
+  "headers": { "Accept": "application/json", "Authorization": "Bearer vector-token" },
+  "requests": [
+    { "call": "getCategories", "target": "/v1/categories" },
+    { "call": "getFilters", "categoryId": "films", "target": "/v1/categories/films/filters" },
+    { "call": "getMediaList", "categoryId": "films", "page": 1, "target": "/v1/categories/films/media?page=1" },
+    { "call": "getMediaList", "categoryId": "Films & Séries/4K", "page": 3, "filters": { "genre": "Sci-Fi + Fantasy" }, "target": "/v1/categories/Films%20&%20S%C3%A9ries%2F4K/media?page=3&genre=Sci-Fi%20%2B%20Fantasy" },
+    { "call": "getMediaDetail", "mediaId": "a b/../c?d#e", "target": "/v1/media/a%20b%2F..%2Fc%3Fd%23e" },
+    { "call": "search", "query": "big buck", "target": "/v1/search?q=big%20buck" },
+    { "call": "search", "query": "大雄兔 100% a+b&c=d", "target": "/v1/search?q=%E5%A4%A7%E9%9B%84%E5%85%94%20100%25%20a%2Bb%26c%3Dd" },
+    { "call": "getRecommendations", "target": "/v1/recommendations" }
+  ],
+  "answers": [
+    {
+      "name": "categories, with a field the app does not know",
+      "call": "getCategories",
+      "status": 200,
+      "body": { "categories": [{ "id": "films", "name": "Films" }, { "id": "other", "name": "Other videos", "home": false, "since": 2027 }], "server": "x" },
+      "reads": [{ "id": "films", "name": "Films", "home": true }, { "id": "other", "name": "Other videos", "home": false }]
+    },
+    {
+      "name": "a page with no page or hasMore, its types in any case and one unknown",
+      "call": "getMediaList",
+      "status": 200,
+      "body": { "items": [{ "id": "1", "title": "One" }, { "id": "2", "title": "Two", "type": "series", "year": "2008" }, { "id": "3", "title": "Three", "type": "DOCUMENTARY" }] },
+      "reads": [{ "id": "1", "title": "One", "type": "MOVIE" }, { "id": "2", "title": "Two", "type": "SERIES", "year": "2008" }, { "id": "3", "title": "Three", "type": "MOVIE" }]
+    },
+    {
+      "name": "null in an optional field that has no default of its own",
+      "call": "getMediaList",
+      "status": 200,
+      "body": { "items": [{ "id": "1", "title": "One", "posterUrl": null, "backdropUrl": null, "year": null, "rating": null, "ids": null }] },
+      "reads": [{ "id": "1", "title": "One", "type": "MOVIE" }]
+    },
+    {
+      "name": "filter groups, one opening on an option and one on an option it doesn't offer",
+      "call": "getFilters",
+      "status": 200,
+      "body": { "filters": [
+        { "id": "sort", "name": "Sort by", "meaning": "sort", "init": "new", "options": [{ "id": "new", "name": "New", "meaning": "recentlyAdded" }, { "id": "az", "name": "A to Z" }] },
+        { "id": "genre", "name": "Genre", "init": "gone", "options": [{ "id": "drama", "name": "Drama" }] }
+      ] },
+      "reads": [{ "id": "sort", "name": "Sort by", "init": "new", "options": ["new", "az"] }, { "id": "genre", "name": "Genre", "options": ["drama"] }]
+    },
+    {
+      "name": "a title with its pictures and ids",
+      "call": "getRecommendations",
+      "status": 200,
+      "body": { "items": [{ "id": "1", "title": "One", "posterUrl": "https://media.example.test/1.jpg", "backdropUrl": "https://media.example.test/1b.jpg", "rating": "PG", "ids": { "tmdb": "10378", "imdb": "1254207" } }] },
+      "reads": [{ "id": "1", "title": "One", "type": "MOVIE", "posterUrl": "https://media.example.test/1.jpg", "backdropUrl": "https://media.example.test/1b.jpg", "rating": "PG", "tmdb": "10378" }]
+    },
+    { "name": "an unquoted id", "call": "getMediaList", "status": 200, "body": { "items": [{ "id": "1", "title": "One", "ids": { "tmdb": 10378 } }] }, "fails": "unavailable" },
+    { "name": "null for a type", "call": "getMediaList", "status": 200, "body": { "items": [{ "id": "1", "title": "One", "type": null }] }, "fails": "unavailable" },
+    { "name": "null for a list", "call": "getMediaDetail", "status": 200, "body": { "id": "1", "title": "One", "genres": null, "playbackOptions": [] }, "fails": "unavailable" },
+    { "name": "null for a synopsis", "call": "getMediaDetail", "status": 200, "body": { "id": "1", "title": "One", "synopsis": null, "playbackOptions": [] }, "fails": "unavailable" },
+    {
+      "name": "an unquoted year on one title of a page",
+      "call": "getMediaList",
+      "status": 200,
+      "body": { "items": [{ "id": "1", "title": "One" }, { "id": "2", "title": "Two", "year": 2008 }] },
+      "fails": "unavailable"
+    },
+    {
+      "name": "one title of a page with no title",
+      "call": "search",
+      "status": 200,
+      "body": { "items": [{ "id": "1", "title": "One" }, { "id": "2" }] },
+      "fails": "unavailable"
+    },
+    {
+      "name": "a film as a file, and the same file with no type, which is read as HLS",
+      "call": "getMediaDetail",
+      "status": 200,
+      "body": {
+        "id": "1", "title": "One", "type": "MOVIE",
+        "playbackOptions": [
+          { "label": "4K", "stream": { "url": "https://media.example.test/files/1.mkv", "mimeType": "video/x-matroska", "headers": { "X-Key": "abc" } } },
+          { "label": "1080p", "stream": { "url": "https://media.example.test/files/2" } }
+        ]
+      },
+      "reads": {
+        "id": "1", "title": "One", "type": "MOVIE",
+        "options": [
+          { "label": "4K", "url": "https://media.example.test/files/1.mkv", "mimeType": "video/x-matroska", "headers": { "X-Key": "abc" } },
+          { "label": "1080p", "url": "https://media.example.test/files/2", "mimeType": "application/x-mpegURL" }
+        ]
+      }
+    },
+    {
+      "name": "a series, its episodes by season, one of them numbered with no season",
+      "call": "getMediaDetail",
+      "status": 200,
+      "body": {
+        "id": "s", "title": "Show", "type": "SERIES",
+        "playbackOptions": [
+          { "label": "S01E02", "season": 1, "episode": 2, "stream": { "url": "https://media.example.test/files/3.mp4", "mimeType": "video/mp4" } },
+          { "label": "Extra", "episode": 1, "stream": { "url": "https://media.example.test/files/4.mp4", "mimeType": "video/mp4" } }
+        ]
+      },
+      "reads": {
+        "id": "s", "title": "Show", "type": "SERIES",
+        "options": [
+          { "label": "S01E02", "season": 1, "episode": 2, "url": "https://media.example.test/files/3.mp4", "mimeType": "video/mp4" },
+          { "label": "Extra", "url": "https://media.example.test/files/4.mp4", "mimeType": "video/mp4" }
+        ]
+      }
+    },
+    {
+      "name": "relative addresses, which nothing resolves",
+      "call": "getMediaDetail",
+      "status": 200,
+      "body": { "id": "1", "title": "One", "posterUrl": "/posters/1.jpg", "playbackOptions": [{ "label": "Play", "stream": { "url": "/files/1.mp4", "mimeType": "video/mp4" } }] },
+      "reads": { "id": "1", "title": "One", "type": "MOVIE", "posterUrl": "/posters/1.jpg", "options": [{ "label": "Play", "url": "/files/1.mp4", "mimeType": "video/mp4" }] }
+    },
+    {
+      "name": "subtitle files on the stream's host, on another host, of another format and with no label",
+      "call": "getMediaDetail",
+      "status": 200,
+      "body": {
+        "id": "1", "title": "One",
+        "playbackOptions": [{
+          "label": "Play",
+          "stream": {
+            "url": "https://media.example.test/files/1.mp4", "mimeType": "video/mp4",
+            "subtitles": [
+              { "url": "https://media.example.test/files/1.en.srt", "label": "English" },
+              { "url": "https://media.example.test:8443/files/1.fr", "label": "French", "mimeType": "text/vtt" },
+              { "url": "https://cdn.example.test/1.de.srt", "label": "German" },
+              { "url": "https://media.example.test/files/1.idx", "label": "Spanish" },
+              { "url": "https://media.example.test/files/1.it.srt" }
+            ]
+          }
+        }]
+      },
+      "reads": {
+        "id": "1", "title": "One", "type": "MOVIE",
+        "options": [{ "label": "Play", "url": "https://media.example.test/files/1.mp4", "mimeType": "video/mp4", "subtitles": ["English", "French"] }]
+      }
+    },
+    {
+      "name": "an option with nothing to play, beside one that has",
+      "call": "getMediaDetail",
+      "status": 200,
+      "body": { "id": "1", "title": "One", "playbackOptions": [{ "label": "Play", "stream": { "url": "https://media.example.test/1.mp4" } }, { "label": "Later" }] },
+      "fails": "unavailable"
+    },
+    { "name": "no filters endpoint", "call": "getFilters", "status": 404, "reads": [] },
+    { "name": "no recommendations endpoint", "call": "getRecommendations", "status": 404, "reads": [] },
+    { "name": "no such title", "call": "getMediaDetail", "status": 404, "fails": "notFound" },
+    { "name": "no token, or a wrong one", "call": "getCategories", "status": 401, "fails": "unauthenticated" },
+    { "name": "a token that may not", "call": "getCategories", "status": 403, "fails": "unauthenticated" },
+    { "name": "a server failing", "call": "getCategories", "status": 500, "fails": "unavailable" },
+    { "name": "a web page in place of an answer", "call": "getCategories", "status": 200, "text": "<!DOCTYPE html><title>Sign in</title>", "fails": "unavailable" }
+  ]
+}
