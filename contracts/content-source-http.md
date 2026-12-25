@@ -525,7 +525,7 @@ sentence that fits a row. And `unauthenticated(message)` is under those rules
 now too: the app used to drop it, which is why some plugins passed an id there. It is read twice as well, but on the Settings row it
 goes on a line of its own under the row's fixed status line rather than in place
 of it — *Login: Expired* for a source whose cookie login the host drives, and
-whose line is the one offering to log in again, and *Connection: Authentication failed* for any other source
+whose line is the one offering to log in again, and *Authentication failed* for any other source
 ; an `unauthenticated()` with no message leaves the row
 with the fixed line alone.
 

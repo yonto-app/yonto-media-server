@@ -1,5 +1,6 @@
 package app.yonto.media
 
+import app.yonto.content.library.Ignored
 import app.yonto.content.library.isNfoName
 import app.yonto.content.library.isSidecarName
 import app.yonto.content.library.videoStemOf
@@ -155,8 +156,8 @@ class Scanner(private val served: () -> Served) {
         private fun list(folder: Path, here: Path, names: List<String>, before: Folder?, above: List<Ignored>): Folder {
             // In one order, since a disk may list them in another each time.
             val entries = folder.entries().sorted()
-            if (Ignored.hides(entries)) return Folder(names, emptyList(), emptyList(), emptyList()).let { hidden -> before?.takeIf(hidden::isSameAs) ?: hidden }
-            val ignored = above + listOfNotNull(Ignored.of(entries, names.size, served))
+            if (hidesFolder(entries)) return Folder(names, emptyList(), emptyList(), emptyList()).let { hidden -> before?.takeIf(hidden::isSameAs) ?: hidden }
+            val ignored = above + listOfNotNull(ignoredBy(entries, names.size, served))
             return listing(names) { fill(it, folder, entries, here, before, ignored) }
         }
 
@@ -242,7 +243,7 @@ class Scanner(private val served: () -> Served) {
             return before?.takeIf(now::isSameAs) ?: now
         }
 
-        private fun isDisc(folder: Path, name: String): Boolean = name.equals("BDMV", ignoreCase = true) && folder.entries().let { Discs.isDisc(name, it) && !Ignored.hides(it) }
+        private fun isDisc(folder: Path, name: String): Boolean = name.equals("BDMV", ignoreCase = true) && folder.entries().let { Discs.isDisc(name, it) && !hidesFolder(it) }
 
         private fun filmOf(disc: Path, place: Path): Video? {
             val clip = Discs.filmOf(disc, served)

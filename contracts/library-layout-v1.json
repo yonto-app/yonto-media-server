@@ -417,6 +417,32 @@
       }
     },
     {
+      "name": "what an .ignore or an .embyignore hides, below its folder too",
+      "files": [
+        "Films/Alien (1979).mkv",
+        "Films/Alien-sample.mkv",
+        "Films/Attic/Heat (1995).mkv",
+        "Films/Box/Attic/Jaws (1975).mkv",
+        "Films/Box/Stalker-SAMPLE.mkv",
+        "Private/Secret (2001).mkv",
+        "Private/More/Secret (2002).mkv",
+        "Shows/Lost/Season 1/Lost S01E01.mkv",
+        "Shows/Lost/Season 2/Lost S02E01.mkv"
+      ],
+      "texts": {
+        "Films/.embyignore": "# samples, and the folder right here\n*-sample.mkv\n/Attic/\n",
+        "Private/.ignore": "",
+        "Shows/Lost/Season 2/.ignore": ""
+      },
+      "films": {
+        "Alien (1979)": { "Alien (1979)": "Films/Alien (1979).mkv" },
+        "Jaws (1975)": { "Jaws (1975)": "Films/Box/Attic/Jaws (1975).mkv" }
+      },
+      "series": {
+        "Lost": { "S01E01": "Shows/Lost/Season 1/Lost S01E01.mkv" }
+      }
+    },
+    {
       "name": "what no name places, and what is hidden",
       "files": [
         "Phone/IMG_2041.mov",
